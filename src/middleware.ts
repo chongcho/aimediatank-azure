@@ -29,6 +29,9 @@ import {
 
 const LOG_ACCESS_PATH = '/api/admin/log-access'
 const SESSION_COOKIE = '_sa_sid'
+/** Domains that only 301 to the primary site (DNS still terminates on this App Service). */
+const ALIAS_REDIRECT_HOSTS = new Set(['contentstrade.com', 'www.contentstrade.com'])
+const CANONICAL_ORIGIN = 'https://aimediatank.com'
 
 const SKIP_PATHS = new Set([
   LOG_ACCESS_PATH,
@@ -37,6 +40,23 @@ const SKIP_PATHS = new Set([
   '/manifest.json',
   '/sw.js',
 ])
+
+function getRequestHost(request: NextRequest): string {
+  const raw =
+    request.headers.get('x-forwarded-host') ??
+    request.headers.get('host') ??
+    request.nextUrl.host
+  return raw.split(',')[0]!.trim().toLowerCase().replace(/:\d+$/, '')
+}
+
+function redirectAliasDomainIfNeeded(request: NextRequest): NextResponse | null {
+  if (!ALIAS_REDIRECT_HOSTS.has(getRequestHost(request))) return null
+  const target = new URL(
+    `${request.nextUrl.pathname}${request.nextUrl.search}`,
+    CANONICAL_ORIGIN,
+  )
+  return NextResponse.redirect(target, 301)
+}
 
 /** Paths reachable despite blocklist / skipped for abnormal-path denial (auth, webhooks, cron, internal APIs). */
 function isSecurityExemptPath(pathname: string): boolean {
@@ -134,6 +154,9 @@ function getClientIp(request: NextRequest): string | null {
 }
 
 export async function middleware(request: NextRequest) {
+  const aliasRedirect = redirectAliasDomainIfNeeded(request)
+  if (aliasRedirect) return aliasRedirect
+
   const pathname = request.nextUrl.pathname
   const clientIp = getClientIp(request)
 
