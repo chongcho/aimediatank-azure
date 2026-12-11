@@ -6,6 +6,7 @@ import {
   setAdminPanelAccessPassword,
 } from '@/lib/adminPanelAccessPassword'
 import { prisma } from '@/lib/prisma'
+import { isDatabaseAdmin } from '@/lib/requireAdminElevation'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +23,7 @@ function sessionUserIsAdmin(session: { user?: { role?: string | null } } | null)
 export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user?.id || !sessionUserIsAdmin(session)) {
+    if (!session?.user?.id || !sessionUserIsAdmin(session) || !(await isDatabaseAdmin(session.user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { inspectMediaForAgeRating } from '@/lib/contentInspection'
 import { requireCronAuth } from '@/lib/cronAuth'
+import { isDatabaseAdmin } from '@/lib/requireAdminElevation'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,7 +62,10 @@ async function runInspection(mediaId: string, notifyAdmins: boolean): Promise<{ 
  */
 export async function POST(request: Request) {
   const session = await getServerSession(authOptions)
-  const isAdmin = session?.user && (session.user as { role?: string }).role === 'ADMIN'
+  const isAdmin =
+    Boolean(session?.user?.id) &&
+    (session?.user as { role?: string } | undefined)?.role === 'ADMIN' &&
+    (await isDatabaseAdmin(session!.user!.id))
   const cronError = requireCronAuth(request)
   const isCron = !cronError
 

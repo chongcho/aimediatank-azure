@@ -1,15 +1,35 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import bcrypt from 'bcryptjs'
+import { verifyCode } from '@/lib/verificationCodes'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
 // Reset password with verified code
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`reset-password:ip:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const { email, code, newPassword } = await request.json()
 
-    if (!email || !code || !newPassword) {
+    if (
+      !email ||
+      !code ||
+      !newPassword ||
+      typeof email !== 'string' ||
+      typeof code !== 'string' ||
+      typeof newPassword !== 'string'
+    ) {
       return NextResponse.json(
         { error: 'Email, code, and new password are required' },
         { status: 400 }
@@ -23,33 +43,13 @@ export async function POST(request: Request) {
       )
     }
 
-    const normalizedEmail = email.toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase()
 
-    // Verify code one more time
-    const storedData = await prisma.verificationCode.findUnique({
-      where: { email: normalizedEmail },
-    })
-
-    if (!storedData) {
+    // Constant-time verification + 5-attempt lockout + atomic consumption
+    const check = await verifyCode(normalizedEmail, code, { consume: true })
+    if (!check.valid) {
       return NextResponse.json(
-        { error: 'No reset code found. Please request a new code.' },
-        { status: 400 }
-      )
-    }
-
-    if (new Date() > storedData.expiresAt) {
-      await prisma.verificationCode.delete({
-        where: { email: normalizedEmail },
-      })
-      return NextResponse.json(
-        { error: 'Reset code has expired. Please request a new code.' },
-        { status: 400 }
-      )
-    }
-
-    if (storedData.code !== code) {
-      return NextResponse.json(
-        { error: 'Invalid reset code.' },
+        { error: check.error || 'Invalid reset code.' },
         { status: 400 }
       )
     }
@@ -66,18 +66,13 @@ export async function POST(request: Request) {
       )
     }
 
-    // Hash new password
-    const hashedPassword = await bcrypt.hash(newPassword, 10)
+    // Hash new password (cost 12 matches registration)
+    const hashedPassword = await bcrypt.hash(newPassword, 12)
 
     // Update user password
     await prisma.user.update({
       where: { id: user.id },
       data: { password: hashedPassword },
-    })
-
-    // Delete the verification code
-    await prisma.verificationCode.delete({
-      where: { email: normalizedEmail },
     })
 
     return NextResponse.json({

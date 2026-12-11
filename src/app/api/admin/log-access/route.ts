@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { parseUserAgent } from '@/lib/parseUserAgent'
@@ -10,14 +11,27 @@ export const dynamic = 'force-dynamic'
 
 const LOG_ACCESS_SECRET_HEADER = 'x-log-access-secret'
 
+function secretsMatch(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected, 'utf8')
+  const b = Buffer.from(provided, 'utf8')
+  if (a.length !== b.length) return false
+  return timingSafeEqual(a, b)
+}
+
 /**
  * POST /api/admin/log-access
  * Called by middleware (fire-and-forget) to record page visits.
- * Geo lookup is only performed when the request includes the trusted LOG_ACCESS_SECRET
- * header (set by our middleware) to prevent SSRF via client-supplied IP.
+ * When LOG_ACCESS_SECRET is set, requests without a matching secret are rejected (403)
+ * to prevent external log-flooding, SSRF via GeoIP, and alert spam.
  */
 export async function POST(request: Request) {
   try {
+    const expectedSecret = process.env.LOG_ACCESS_SECRET?.trim()
+    const providedSecret = request.headers.get(LOG_ACCESS_SECRET_HEADER)?.trim() || ''
+    const isTrustedCaller = Boolean(expectedSecret && providedSecret && secretsMatch(expectedSecret, providedSecret))
+    if (expectedSecret && !isTrustedCaller) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
     const body = await request.json().catch(() => ({}))
     const {
       ipAddress,
@@ -69,10 +83,6 @@ export async function POST(request: Request) {
     let city: string | null = null
     let region: string | null = null
     let country: string | null = null
-
-    const expectedSecret = process.env.LOG_ACCESS_SECRET
-    const providedSecret = request.headers.get(LOG_ACCESS_SECRET_HEADER)?.trim()
-    const isTrustedCaller = Boolean(expectedSecret && providedSecret === expectedSecret)
 
     if (isTrustedCaller && ipAddress && !isPrivateClientIp(ipAddress)) {
       const geo = await lookupGeoByIp(ipAddress)

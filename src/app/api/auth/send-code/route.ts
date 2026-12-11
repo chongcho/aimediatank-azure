@@ -1,12 +1,21 @@
 import { NextResponse } from 'next/server'
 import { isAzureEmailConfigured, sendEmail } from '@/lib/email'
 import { generateCode, storeCode } from '@/lib/verificationCodes'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
 // Send verification code to email — never return the code to the client.
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`send-code:ip:${ip}`, { limit: 10, windowMs: 15 * 60 * 1000 })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const { email: rawEmail } = await request.json()
 
     if (!rawEmail) {
@@ -25,6 +34,12 @@ export async function POST(request: Request) {
     }
 
     const email = rawEmail.toLowerCase()
+
+    const emailRl = checkRateLimit(`send-code:email:${email}`, {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!emailRl.allowed) return rateLimitExceededResponse(emailRl.retryAfterSec)
 
     if (!isAzureEmailConfigured()) {
       return NextResponse.json(

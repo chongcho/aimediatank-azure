@@ -2,8 +2,16 @@ import { NextResponse } from 'next/server'
 import { getFirstHomeLayoutSetting } from '@/lib/homeLayoutSetting'
 import { translatorToFromUiTag } from '@/lib/localeUi'
 import { translateWithMyMemory } from '@/lib/mymemoryTranslate'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
+
+const MAX_TEXTS_PER_REQUEST = 100
+const MAX_TOTAL_CHARS_PER_REQUEST = 50_000
 
 const cache = new Map<string, string>()
 const MAX_CACHE = 400
@@ -56,11 +64,34 @@ async function translateTextsViaMyMemory(
  */
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const rl = checkRateLimit(`translate-text:ip:${ip}`, {
+      limit: 60,
+      windowMs: 60 * 1000,
+    })
+    if (!rl.allowed) return rateLimitExceededResponse(rl.retryAfterSec)
+
     const body = await request.json()
     const texts: unknown = body?.texts
     const toRaw = typeof body?.to === 'string' ? body.to : 'en'
     if (!Array.isArray(texts) || texts.length === 0) {
       return NextResponse.json({ error: 'texts array required' }, { status: 400 })
+    }
+    if (texts.length > MAX_TEXTS_PER_REQUEST) {
+      return NextResponse.json(
+        { error: `Maximum ${MAX_TEXTS_PER_REQUEST} texts per request` },
+        { status: 400 }
+      )
+    }
+    let totalChars = 0
+    for (const item of texts) {
+      totalChars += String(item ?? '').length
+      if (totalChars > MAX_TOTAL_CHARS_PER_REQUEST) {
+        return NextResponse.json(
+          { error: `Total text length exceeds limit (${MAX_TOTAL_CHARS_PER_REQUEST} characters)` },
+          { status: 400 }
+        )
+      }
     }
     const to = translatorToFromUiTag(toRaw)
     if (to === 'en' || toRaw.toLowerCase().split('-')[0] === 'en') {

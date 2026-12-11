@@ -5,6 +5,11 @@ import { v4 as uuidv4 } from 'uuid'
 import { BlobServiceClient } from '@azure/storage-blob'
 import { parseBirthdayToIso, parseBirthdayToDate, isBirthdayAtLeastAge } from '@/lib/birthday'
 import { getPlatformAgeRequirement } from '@/lib/socialAgeGate'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 // Function to generate verification token
 function generateVerificationToken() {
@@ -58,6 +63,13 @@ async function uploadRegistrationAvatar(avatarDataUrl: string): Promise<string |
 
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`register:ip:${ip}`, {
+      limit: 10,
+      windowMs: 60 * 60 * 1000,
+    })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const { email: rawEmail, username, password, name, legalName, phone, location, bio, birthday, avatarDataUrl } = await request.json()
 
     // Validation

@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { parseMediaUnlockProductId } from '@/lib/appleIapCatalog'
-import { verifyAppleTransactionJws } from '@/lib/appleIapVerify'
+import { AppleIapVerificationError, verifyAppleTransactionJws } from '@/lib/appleIapVerify'
 import { isNativeIosClientFromRequest } from '@/lib/iosAppStoreCompliance'
 
 export const dynamic = 'force-dynamic'
@@ -32,6 +32,12 @@ export async function POST(request: Request) {
     }
 
     const txn = await verifyAppleTransactionJws(signedTransaction)
+    if (txn.appAccountToken && txn.appAccountToken.toLowerCase() !== session.user.id.toLowerCase()) {
+      return NextResponse.json(
+        { error: 'Apple transaction belongs to a different account' },
+        { status: 403 }
+      )
+    }
     const tier = parseMediaUnlockProductId(txn.productId)
     if (!tier) {
       return NextResponse.json({ error: 'Unknown media unlock product' }, { status: 400 })
@@ -73,6 +79,18 @@ export async function POST(request: Request) {
       where: { transactionId: txn.transactionId },
     })
     if (existingTxn) {
+      if (existingTxn.userId !== session.user.id) {
+        return NextResponse.json(
+          { error: 'This Apple transaction is already associated with another account' },
+          { status: 403 }
+        )
+      }
+      if (existingTxn.mediaId && existingTxn.mediaId !== mediaId) {
+        return NextResponse.json(
+          { error: 'This Apple transaction was already used for another media item' },
+          { status: 409 }
+        )
+      }
       return NextResponse.json({ ok: true, duplicate: true })
     }
 
@@ -121,8 +139,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, purchaseId: purchase.id })
   } catch (error) {
     console.error('[iap/media/verify]', error)
+    if (error instanceof AppleIapVerificationError) {
+      return NextResponse.json({ error: error.message }, { status: error.statusCode })
+    }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to verify Apple purchase' },
+      { error: 'Failed to verify Apple purchase' },
       { status: 500 }
     )
   }

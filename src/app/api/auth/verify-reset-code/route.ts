@@ -1,50 +1,36 @@
 import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
+import { verifyCode } from '@/lib/verificationCodes'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
 // Verify the reset code (without consuming it - that happens on password reset)
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`verify-reset-code:ip:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const { email, code } = await request.json()
 
-    if (!email || !code) {
+    if (!email || !code || typeof email !== 'string' || typeof code !== 'string') {
       return NextResponse.json(
         { valid: false, error: 'Email and code are required' },
         { status: 400 }
       )
     }
 
-    const normalizedEmail = email.toLowerCase()
-
-    // Check if code exists in database
-    const storedData = await prisma.verificationCode.findUnique({
-      where: { email: normalizedEmail },
-    })
-
-    if (!storedData) {
+    const result = await verifyCode(email, code, { consume: false })
+    if (!result.valid) {
       return NextResponse.json(
-        { valid: false, error: 'No reset code found. Please request a new code.' },
-        { status: 400 }
-      )
-    }
-
-    // Check if code expired
-    if (new Date() > storedData.expiresAt) {
-      // Delete expired code
-      await prisma.verificationCode.delete({
-        where: { email: normalizedEmail },
-      })
-      return NextResponse.json(
-        { valid: false, error: 'Reset code has expired. Please request a new code.' },
-        { status: 400 }
-      )
-    }
-
-    // Check if code matches
-    if (storedData.code !== code) {
-      return NextResponse.json(
-        { valid: false, error: 'Invalid reset code. Please try again.' },
+        { valid: false, error: result.error || 'Invalid reset code. Please try again.' },
         { status: 400 }
       )
     }

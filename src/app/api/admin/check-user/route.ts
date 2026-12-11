@@ -2,18 +2,25 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import {
+  isDatabaseAdmin,
+  requireAdminPanelElevation,
+  withSlidingAdminElevation,
+} from '@/lib/requireAdminElevation'
 
 export const dynamic = 'force-dynamic'
 
-// Check user details - admin only
+// Check user details - admin only (requires DB ADMIN role + Admin Panel elevation)
 export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions)
     
-    // Only allow admin users
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    // Only allow verified admin users with active Admin Panel elevation
+    if (!session?.user?.id || session.user.role !== 'ADMIN' || !(await isDatabaseAdmin(session.user.id))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const elevationError = requireAdminPanelElevation(request, session)
+    if (elevationError) return elevationError
 
     const { searchParams } = new URL(request.url)
     const email = searchParams.get('email')
@@ -65,7 +72,7 @@ export async function GET(request: Request) {
       }) : null
 
       if (userByUsername) {
-        return NextResponse.json({ user: userByUsername })
+        return withSlidingAdminElevation(NextResponse.json({ user: userByUsername }), request, session)
       }
 
       return NextResponse.json({ 
@@ -75,21 +82,23 @@ export async function GET(request: Request) {
       }, { status: 404 })
     }
 
-    return NextResponse.json({ user })
+    return withSlidingAdminElevation(NextResponse.json({ user }), request, session)
   } catch (error) {
     console.error('Error checking user:', error)
     return NextResponse.json({ error: 'Failed to check user' }, { status: 500 })
   }
 }
 
-// Update user email - admin only
+// Update user email - admin only (requires DB ADMIN role + Admin Panel elevation)
 export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions)
     
-    if (!session?.user || session.user.role !== 'ADMIN') {
+    if (!session?.user?.id || session.user.role !== 'ADMIN' || !(await isDatabaseAdmin(session.user.id))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    const elevationError = requireAdminPanelElevation(request, session)
+    if (elevationError) return elevationError
 
     const { username, newEmail } = await request.json()
 
@@ -132,11 +141,15 @@ export async function POST(request: Request) {
       }
     })
 
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Email updated successfully',
-      user: updatedUser 
-    })
+    return withSlidingAdminElevation(
+      NextResponse.json({ 
+        success: true, 
+        message: 'Email updated successfully',
+        user: updatedUser 
+      }),
+      request,
+      session
+    )
   } catch (error) {
     console.error('Error updating user:', error)
     return NextResponse.json({ error: 'Failed to update user' }, { status: 500 })

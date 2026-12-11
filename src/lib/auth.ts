@@ -839,35 +839,29 @@ export const authOptions: NextAuthOptions = {
         }
       }
 
-      // Handle session updates (e.g., when username / location is changed)
-      if (trigger === 'update' && session?.user) {
-        const su = session.user as { accountDeactivated?: boolean }
-        if (su.accountDeactivated === true) {
-          token.accountDeactivatedAt = new Date().toISOString()
-        } else if (su.accountDeactivated === false && token.id) {
-          const u = await prisma.user.findUnique({
-            where: { id: token.id as string },
-            select: { accountDeactivatedAt: true },
-          })
-          token.accountDeactivatedAt = u?.accountDeactivatedAt?.toISOString() ?? null
-        }
-        if (session.user.username) token.username = session.user.username
-        if (session.user.name) token.name = session.user.name
-        if (session.user.legalName !== undefined) token.legalName = session.user.legalName
-        if (session.user.avatar !== undefined) token.avatar = session.user.avatar
-        if (session.user.role) token.role = session.user.role
-        if (session.user.locale !== undefined && session.user.locale !== null) {
-          token.locale = session.user.locale
-        }
-        // Always re-read location → locale from DB so profile Location saves stick after refresh.
-        if (token.id) {
-          const u = await prisma.user.findUnique({
-            where: { id: token.id as string },
-            select: { location: true },
-          })
-          if (u) {
-            token.locale = localeTagFromUserLocation(u.location)
-          }
+      // Handle session updates by always re-reading authoritative fields from the database.
+      // Never trust client-supplied session.user fields (prevents JWT role/profile tampering).
+      if (trigger === 'update' && token.id) {
+        const u = await prisma.user.findUnique({
+          where: { id: token.id as string },
+          select: {
+            username: true,
+            name: true,
+            legalName: true,
+            avatar: true,
+            role: true,
+            location: true,
+            accountDeactivatedAt: true,
+          },
+        })
+        if (u) {
+          token.username = u.username
+          token.name = u.name ?? null
+          token.legalName = u.legalName ?? null
+          token.avatar = u.avatar ?? null
+          token.role = u.role
+          token.locale = localeTagFromUserLocation(u.location)
+          token.accountDeactivatedAt = u.accountDeactivatedAt?.toISOString() ?? null
         }
       }
 

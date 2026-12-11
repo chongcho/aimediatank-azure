@@ -10,6 +10,7 @@ import { BlobServiceClient } from '@azure/storage-blob'
 import { pingProcessVideosCron } from '@/lib/pingAzureCron'
 import { buildMonthlyUploadLimitMessage, getUploadPlanConfig } from '@/lib/membershipPlans'
 import { uploadBlobExceedsLimitMessage } from '@/lib/uploadBlobByteLength'
+import { isTrustedStorageUrl } from '@/lib/safeMediaUrl'
 import {
   generateFreeUploadsExhaustedEmail,
   generateUploadConfirmationEmail,
@@ -27,9 +28,13 @@ function getAzureBlobClient() {
 
 async function tryGetSizeViaHead(url: string): Promise<number | null> {
   const raw = (url || '').trim()
-  if (!raw) return null
+  if (!raw || !isTrustedStorageUrl(raw)) return null
   try {
-    const res = await fetch(raw, { method: 'HEAD', redirect: 'follow' })
+    const res = await fetch(raw, {
+      method: 'HEAD',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    })
     if (!res.ok) return null
     const cl = res.headers.get('content-length')
     if (!cl) return null
@@ -165,6 +170,20 @@ export async function POST(request: Request) {
     // Validate type
     if (!['VIDEO', 'IMAGE', 'MUSIC'].includes(type)) {
       return NextResponse.json({ error: 'Invalid media type' }, { status: 400 })
+    }
+
+    // Reject untrusted or SSRF-capable media/thumbnail URLs
+    if (typeof url !== 'string' || !isTrustedStorageUrl(url)) {
+      return NextResponse.json(
+        { error: 'Invalid media URL: must be an uploaded storage URL' },
+        { status: 400 }
+      )
+    }
+    if (thumbnailUrl && (typeof thumbnailUrl !== 'string' || !isTrustedStorageUrl(thumbnailUrl))) {
+      return NextResponse.json(
+        { error: 'Invalid thumbnail URL: must be an uploaded storage URL' },
+        { status: 400 }
+      )
     }
 
     const mainTooLarge = await uploadBlobExceedsLimitMessage(url)

@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server'
 import { verifyPhoneCode } from '@/lib/phoneVerificationCodes'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`verify-phone-code:ip:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const { phone, code } = await request.json()
 
     if (!phone || !code) {

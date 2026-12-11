@@ -4,6 +4,11 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { v4 as uuidv4 } from 'uuid'
 import { isAzureEmailConfigured, sendEmail, generateVerificationEmail } from '@/lib/email'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 // Function to generate verification token
 function generateVerificationToken() {
@@ -13,6 +18,13 @@ function generateVerificationToken() {
 // POST - Send/Resend verification email
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`send-verification:ip:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const session = await getServerSession(authOptions)
     let email: string | null = null
 
@@ -25,16 +37,23 @@ export async function POST(request: Request) {
       email = body.email
     }
 
-    if (!email) {
+    if (!email || typeof email !== 'string') {
       return NextResponse.json(
         { error: 'Email is required' },
         { status: 400 }
       )
     }
 
+    const normalizedEmail = email.trim().toLowerCase()
+    const emailRl = checkRateLimit(`send-verification:email:${normalizedEmail}`, {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!emailRl.allowed) return rateLimitExceededResponse(emailRl.retryAfterSec)
+
     // Find user
     const user = await prisma.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
     })
 
     if (!user) {

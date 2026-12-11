@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server'
 import { generateCode, storePhoneCode, normalizePhone } from '@/lib/phoneVerificationCodes'
 import { isAzureSmsConfigured, sendAzureSms } from '@/lib/azureSms'
 import { maskPhoneForDisplay } from '@/lib/maskContact'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,6 +21,10 @@ const SMS_MESSAGE = (code: string) =>
 // Send 6-digit verification code via Azure ACS. Never return the code to the client.
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`send-phone-code:ip:${ip}`, { limit: 5, windowMs: 15 * 60 * 1000 })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const body = await request.json()
     const rawPhone = body?.phone
 
@@ -33,6 +42,12 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
+
+    const phoneRl = checkRateLimit(`send-phone-code:phone:${normalized}`, {
+      limit: 3,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!phoneRl.allowed) return rateLimitExceededResponse(phoneRl.retryAfterSec)
 
     const last4 = normalized.slice(-4)
     console.error('[send-phone-code] Request received, phone ends ***' + last4 + ', Azure SMS configured:', isAzureSmsConfigured())

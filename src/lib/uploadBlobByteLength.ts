@@ -1,6 +1,7 @@
 import { BlobServiceClient } from '@azure/storage-blob'
 import { buildUploadFileSizeExceededMessage } from '@/lib/uploadPlanConfig'
 import { getMaxUploadFileBytes } from '@/lib/uploadMaxFileSize'
+import { isTrustedStorageUrl } from '@/lib/safeMediaUrl'
 
 function getAzureBlobClient() {
   const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING
@@ -12,9 +13,13 @@ function getAzureBlobClient() {
 
 async function tryGetSizeViaHead(url: string): Promise<number | null> {
   const raw = (url || '').trim()
-  if (!raw) return null
+  if (!raw || !isTrustedStorageUrl(raw)) return null
   try {
-    const res = await fetch(raw, { method: 'HEAD', redirect: 'follow' })
+    const res = await fetch(raw, {
+      method: 'HEAD',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    })
     if (!res.ok) return null
     const cl = res.headers.get('content-length')
     if (!cl) return null

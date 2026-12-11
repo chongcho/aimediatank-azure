@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { requireAdminPanelElevation } from '@/lib/requireAdminElevation'
+import { isDatabaseAdmin, requireAdminPanelElevation } from '@/lib/requireAdminElevation'
+import { isTrustedStorageUrl } from '@/lib/safeMediaUrl'
 import { BlobServiceClient } from '@azure/storage-blob'
 
 export const dynamic = 'force-dynamic'
@@ -17,9 +18,13 @@ function getAzureBlobClient() {
 
 async function tryGetSizeViaHead(url: string): Promise<number | null> {
   const raw = (url || '').trim()
-  if (!raw) return null
+  if (!raw || !isTrustedStorageUrl(raw)) return null
   try {
-    const res = await fetch(raw, { method: 'HEAD', redirect: 'follow' })
+    const res = await fetch(raw, {
+      method: 'HEAD',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    })
     if (!res.ok) return null
     const cl = res.headers.get('content-length')
     if (!cl) return null
@@ -68,7 +73,7 @@ function parseAzureUrl(input: string): { containerName: string; blobName: string
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions)
-  if (!session?.user || session.user.role !== 'ADMIN') {
+  if (!session?.user?.id || session.user.role !== 'ADMIN' || !(await isDatabaseAdmin(session.user.id))) {
     return null
   }
   return session

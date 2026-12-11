@@ -7,6 +7,11 @@ import { storePhoneCode, normalizePhone } from '@/lib/phoneVerificationCodes'
 import { isAzureEmailConfigured, sendEmail } from '@/lib/email'
 import { isAzureSmsConfigured, sendAzureSms } from '@/lib/azureSms'
 import { maskEmailForDisplay, maskPhoneForDisplay } from '@/lib/maskContact'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,6 +43,12 @@ export async function POST(request: Request) {
     if (!session?.user || (session.user as { role?: string }).role !== 'ADMIN') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const ip = getRequestClientIp(request)
+    const rl = checkRateLimit(`admin-send-verification:${session.user.id}:${ip}`, {
+      limit: 6,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!rl.allowed) return rateLimitExceededResponse(rl.retryAfterSec)
     const body = await request.json().catch(() => ({}))
     const channel = body?.channel === 'email' ? 'email' : 'phone'
     const verifyMode =
@@ -54,10 +65,13 @@ export async function POST(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true, email: true, phone: true },
+      select: { id: true, email: true, phone: true, role: true },
     })
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    if (user.role.trim().toUpperCase() !== 'ADMIN') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     const code = generateCode()

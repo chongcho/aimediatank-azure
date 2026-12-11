@@ -49,6 +49,25 @@ const nextConfig = {
   },
   // Security and performance headers
   async headers() {
+    const isProd = process.env.NODE_ENV === 'production'
+    const cspDirectives = [
+      "default-src 'self'",
+      // Allows Next.js hydration scripts, Google AdSense, Kakao SDK, and Stripe.js while blocking arbitrary script hosts.
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googlesyndication.com https://partner.googleadservices.com https://*.adtrafficquality.google https://www.googletagmanager.com https://www.googletagservices.com https://adservice.google.com https://fundingchoicesmessages.google.com https://t1.kakaocdn.net https://js.stripe.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' data: blob: https:",
+      "connect-src 'self' data: blob: https: wss:",
+      "worker-src 'self' blob:",
+      "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://googleads.g.doubleclick.net https://*.googlesyndication.com https://*.adtrafficquality.google https://www.google.com https://accounts.google.com https://appleid.apple.com",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+      "form-action 'self' https://checkout.stripe.com https://accounts.google.com https://appleid.apple.com https://kauth.kakao.com https://www.facebook.com https://login.microsoftonline.com https://login.live.com https://*.ciamlogin.com https://*.b2clogin.com",
+      ...(isProd ? ['upgrade-insecure-requests'] : []),
+    ].join('; ')
+
     const securityHeaders = [
       {
         key: 'X-Content-Type-Options',
@@ -67,9 +86,17 @@ const nextConfig = {
         // camera/microphone=(self) allow getUserMedia on this origin (avatar photo, TalkChat voice calls).
         value: 'camera=(self), microphone=(self), geolocation=()',
       },
+      {
+        key: 'Cross-Origin-Opener-Policy',
+        value: 'same-origin-allow-popups',
+      },
+      {
+        key: 'Content-Security-Policy',
+        value: cspDirectives,
+      },
     ]
     // HSTS: enforce HTTPS for 1 year (production only; Azure serves HTTPS)
-    if (process.env.NODE_ENV === 'production') {
+    if (isProd) {
       securityHeaders.push({
         key: 'Strict-Transport-Security',
         value: 'max-age=31536000; includeSubDomains; preload',
@@ -82,8 +109,19 @@ const nextConfig = {
         headers: [...securityHeaders],
       },
       {
-        // Exclude card-image — that route sets its own Cache-Control (see rule above).
-        source: '/((?!media/[^/]+/card-image$).*)',
+        // API responses must not be cached by shared proxies/CDNs (route handlers may still override where public).
+        source: '/api/((?!og-preview/|media/[^/]+/card-image$).*)',
+        headers: [
+          ...securityHeaders,
+          {
+            key: 'Cache-Control',
+            value: 'no-store, no-cache, must-revalidate',
+          },
+        ],
+      },
+      {
+        // Exclude card-image and /api — those rules set their own Cache-Control above.
+        source: '/((?!api/|media/[^/]+/card-image$).*)',
         headers: [
           ...securityHeaders,
           {

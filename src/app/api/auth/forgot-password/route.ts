@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { isAzureEmailConfigured, sendEmail } from '@/lib/email'
 import { generateCode, storeCode } from '@/lib/verificationCodes'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,16 +18,28 @@ const GENERIC_SUCCESS = {
 // Send password reset code to email — never return the code to the client.
 export async function POST(request: Request) {
   try {
+    const ip = getRequestClientIp(request)
+    const ipRl = checkRateLimit(`forgot-password:ip:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!ipRl.allowed) return rateLimitExceededResponse(ipRl.retryAfterSec)
+
     const { email } = await request.json()
 
-    if (!email) {
+    if (!email || typeof email !== 'string') {
       return NextResponse.json(
         { error: 'Email is required' },
         { status: 400 }
       )
     }
 
-    const normalizedEmail = email.toLowerCase()
+    const normalizedEmail = email.trim().toLowerCase()
+    const emailRl = checkRateLimit(`forgot-password:email:${normalizedEmail}`, {
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!emailRl.allowed) return rateLimitExceededResponse(emailRl.retryAfterSec)
 
     const user = await prisma.user.findUnique({
       where: { email: normalizedEmail },

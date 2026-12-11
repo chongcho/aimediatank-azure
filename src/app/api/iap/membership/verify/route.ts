@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { membershipPlanRank, parseMembershipProductId } from '@/lib/appleIapCatalog'
-import { verifyAppleTransactionJws } from '@/lib/appleIapVerify'
+import { AppleIapVerificationError, verifyAppleTransactionJws } from '@/lib/appleIapVerify'
 import {
   applyAppleMembershipEntitlement,
   clearAppleMembershipToViewer,
@@ -43,6 +43,12 @@ export async function POST(request: Request) {
     }
 
     const txn = await verifyAppleTransactionJws(signedTransaction)
+    if (txn.appAccountToken && txn.appAccountToken.toLowerCase() !== session.user.id.toLowerCase()) {
+      return NextResponse.json(
+        { error: 'Apple transaction belongs to a different account' },
+        { status: 403 }
+      )
+    }
     const product = parseMembershipProductId(txn.productId)
     if (!product) {
       return NextResponse.json({ error: 'Unknown membership product' }, { status: 400 })
@@ -92,6 +98,12 @@ export async function POST(request: Request) {
     const existing = await prisma.appleIapTransaction.findUnique({
       where: { transactionId: txn.transactionId },
     })
+    if (existing && existing.userId !== session.user.id) {
+      return NextResponse.json(
+        { error: 'This Apple transaction is already associated with another account' },
+        { status: 403 }
+      )
+    }
 
     // Restore of current entitlements may be a lower SKU than a just-purchased upgrade.
     // Only apply lower when explicitly marked asCurrentEntitlement AND it is not lower than
@@ -198,8 +210,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, ...result })
   } catch (error) {
     console.error('[iap/membership/verify]', error)
+    if (error instanceof AppleIapVerificationError) {
+      return NextResponse.json({ error: error.message }, { status: error.statusCode })
+    }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to verify Apple purchase' },
+      { error: 'Failed to verify Apple purchase' },
       { status: 500 }
     )
   }

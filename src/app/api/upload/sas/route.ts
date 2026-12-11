@@ -109,19 +109,35 @@ export async function POST(request: Request) {
       )
     }
 
-    // Generate unique blob name
-    const fileExt = fileName.split('.').pop() || ''
-    const blobName = `${uuidv4()}.${fileExt}`
+    // Derive safe blob extension strictly from the validated MIME type (prevents path traversal / .html / .svg uploads)
+    const extByContentType: Record<string, string> = {
+      'video/mp4': 'mp4',
+      'video/webm': 'webm',
+      'video/quicktime': 'mov',
+      'video/x-m4v': 'm4v',
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/gif': 'gif',
+      'image/webp': 'webp',
+      'audio/mpeg': 'mp3',
+      'audio/mp3': 'mp3',
+      'audio/wav': 'wav',
+      'audio/ogg': 'ogg',
+      'audio/mp4': 'm4a',
+      'audio/aac': 'aac',
+    }
+    const safeExt = extByContentType[baseContentType] || 'bin'
+    const blobName = `${uuidv4()}.${safeExt}`
 
-    // Create SAS token
+    // Create least-privilege write-only SAS token (create + write only; no read or delete)
     const sharedKeyCredential = new StorageSharedKeyCredential(accountName, accountKey)
     const startsOn = new Date()
-    const expiresOn = new Date(startsOn.getTime() + 30 * 60 * 1000) // 30 minutes
+    const expiresOn = new Date(startsOn.getTime() + 15 * 60 * 1000) // 15 minutes
 
     const sasToken = generateBlobSASQueryParameters({
       containerName,
       blobName,
-      permissions: BlobSASPermissions.parse('racwd'), // read, add, create, write, delete
+      permissions: BlobSASPermissions.parse('cw'),
       startsOn,
       expiresOn,
     }, sharedKeyCredential).toString()

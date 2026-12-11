@@ -21,6 +21,12 @@ import {
 import { buildExpiredAdminReauthCookie, ADMIN_REAUTH_IDLE_SEC } from '@/lib/adminReauthConstants'
 import { verifyCode } from '@/lib/verificationCodes'
 import { verifyPhoneCode, normalizePhone } from '@/lib/phoneVerificationCodes'
+import { isDatabaseAdmin } from '@/lib/requireAdminElevation'
+import {
+  checkRateLimit,
+  getRequestClientIp,
+  rateLimitExceededResponse,
+} from '@/lib/rateLimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,7 +39,7 @@ function sessionUserIsAdmin(session: { user?: { role?: string | null } } | null)
 export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user || !sessionUserIsAdmin(session)) {
+    if (!session?.user?.id || !sessionUserIsAdmin(session) || !(await isDatabaseAdmin(session.user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const adminPanelPasswordConfigured = await isAdminPanelAccessPasswordConfigured()
@@ -93,9 +99,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user || !sessionUserIsAdmin(session)) {
+    if (!session?.user?.id || !sessionUserIsAdmin(session)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    const ip = getRequestClientIp(request)
+    const rl = checkRateLimit(`admin-verify-access:${session.user.id}:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    })
+    if (!rl.allowed) return rateLimitExceededResponse(rl.retryAfterSec)
     const body = await request.json()
     const rawMode = body?.verifyMode
     const verifyMode =
@@ -106,10 +118,13 @@ export async function POST(request: Request) {
 
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { id: true, email: true, phone: true },
+      select: { id: true, email: true, phone: true, role: true },
     })
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    if (user.role.trim().toUpperCase() !== 'ADMIN') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     if (verifyMode === 'adminUser') {

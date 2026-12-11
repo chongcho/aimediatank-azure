@@ -8,6 +8,7 @@ import {
   setAdminUserStep2Password,
 } from '@/lib/adminUserStep2Password'
 import { prisma } from '@/lib/prisma'
+import { isDatabaseAdmin } from '@/lib/requireAdminElevation'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,7 +58,7 @@ async function logAdminAction(
 export async function GET() {
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user || !sessionUserIsAdmin(session)) {
+    if (!session?.user?.id || !sessionUserIsAdmin(session) || !(await isDatabaseAdmin(session.user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const status = await getAdminUserStep2PasswordStatus()
@@ -80,7 +81,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user?.id || !sessionUserIsAdmin(session)) {
+    if (!session?.user?.id || !sessionUserIsAdmin(session) || !(await isDatabaseAdmin(session.user.id))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const body = await request.json().catch(() => ({}))
