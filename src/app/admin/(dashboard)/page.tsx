@@ -434,6 +434,8 @@ export default function AdminPage() {
   const [reports, setReports] = useState<Report[]>([])
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [contentSales, setContentSales] = useState<any[]>([])
+  const [contentSalesView, setContentSalesView] = useState<'buyer' | 'owner'>('owner')
+  const [membershipSales, setMembershipSales] = useState<any[]>([])
   const [membershipPlans, setMembershipPlans] = useState<MembershipPlan[]>([])
   const [membershipLoading, setMembershipLoading] = useState(false)
   const [promotions, setPromotions] = useState<Promotion[]>([])
@@ -1027,6 +1029,51 @@ export default function AdminPage() {
     return true
   }), [media, mediaTypeColFilter])
 
+  const contentSalesByOwner = useMemo(() => {
+    const groups = new Map<string, {
+      ownerId: string
+      owner: any
+      salesCount: number
+      totalAmount: number
+      sales: any[]
+    }>()
+    for (const sale of contentSales) {
+      const owner = sale.owner || sale.media?.user || null
+      const ownerId = owner?.id || sale.sellerId || 'unknown'
+      const existing = groups.get(ownerId)
+      const amount = Number(sale.amount) || 0
+      if (existing) {
+        existing.salesCount += 1
+        existing.totalAmount += amount
+        existing.sales.push(sale)
+      } else {
+        groups.set(ownerId, {
+          ownerId,
+          owner,
+          salesCount: 1,
+          totalAmount: amount,
+          sales: [sale],
+        })
+      }
+    }
+    return Array.from(groups.values()).sort((a, b) => {
+      if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount
+      const aName = a.owner?.username || ''
+      const bName = b.owner?.username || ''
+      return aName.localeCompare(bName)
+    })
+  }, [contentSales])
+
+  const contentSalesOwnerDetails = useMemo(() => {
+    return contentSalesByOwner.flatMap((group) =>
+      [...group.sales].sort((a, b) => {
+        const aTime = new Date(a.completedAt || a.createdAt).getTime()
+        const bTime = new Date(b.completedAt || b.createdAt).getTime()
+        return bTime - aTime
+      })
+    )
+  }, [contentSalesByOwner])
+
   useEffect(() => {
     if (isAppAdminRole(session?.user?.role)) {
       fetchData()
@@ -1088,10 +1135,9 @@ export default function AdminPage() {
         const data = await res.json()
         setChatMessages(data.messages || [])
       } else if (activeTab === 'membershipSales') {
-        // Fetch users with membership for sales report
-        const res = await adminFetch('/api/admin?action=users&filter=members')
+        const res = await adminFetch('/api/admin?action=membershipSales')
         const data = await res.json()
-        setUsers(data.users || [])
+        setMembershipSales(data.sales || [])
       } else if (activeTab === 'accessLogs') {
         const params = new URLSearchParams({ action: 'accessLogs', page: String(accessLogsPage), limit: '50' })
         if (accessLogsSearchDebounced.trim()) params.set('q', accessLogsSearchDebounced.trim())
@@ -3531,7 +3577,7 @@ export default function AdminPage() {
           {activeTab === 'membershipSales' && (
             <div className="space-y-4">
               <div className="card overflow-x-auto">
-                <table className="w-full text-sm min-w-[1200px]">
+                <table className="w-full text-sm min-w-[1300px]">
                   <thead>
                     <tr className="border-b border-tank-light bg-[#2a7b9b]">
                       <th className="text-left p-3 text-white font-medium whitespace-nowrap">Year</th>
@@ -3542,46 +3588,57 @@ export default function AdminPage() {
                       <th className="text-left p-3 text-white font-medium whitespace-nowrap">Phone</th>
                       <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
                       <th className="text-left p-3 text-white font-medium whitespace-nowrap">Membership</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Billing</th>
                       <th className="text-left p-3 text-white font-medium whitespace-nowrap">Revenues</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {users.filter(u => u.membershipType !== 'VIEWER').length === 0 ? (
+                    {(!membershipSales || membershipSales.length === 0) ? (
                       <tr>
-                        <td colSpan={9} className="p-8 text-center text-gray-500">
+                        <td colSpan={10} className="p-8 text-center text-gray-500">
                           No membership sales data available yet.
                         </td>
                       </tr>
                     ) : (
-                      users.filter(u => u.membershipType !== 'VIEWER').map((user) => {
-                        const date = new Date(user.createdAt)
-                        return (
-                          <tr key={user.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
-                            <td className="p-3 text-gray-300">{date.getFullYear()}</td>
-                            <td className="p-3 text-gray-300">{date.toLocaleString('default', { month: 'short' })}</td>
-                            <td className="p-3 text-gray-300">@{user.username}</td>
-                            <td className="p-3 text-gray-300">{user.legalName || '-'}</td>
-                            <td className="p-3 text-gray-300">{user.email}</td>
-                            <td className="p-3 text-gray-300">{user.phone || '-'}</td>
-                            <td className="p-3 text-gray-300">{user.location || '-'}</td>
-                            <td className="p-3">
-                              <span className={`badge text-xs ${
-                                user.membershipType === 'PREMIUM' ? 'bg-purple-500/20 text-purple-400' :
-                                user.membershipType === 'BASIC' || user.membershipType === 'SUBSCRIBER' ? 'bg-tank-accent/20 text-tank-accent' :
-                                user.membershipType === 'ADVANCED' ? 'bg-blue-500/20 text-blue-400' :
-                                user.membershipType === 'VIEWER' ? 'bg-slate-500/20 text-slate-300' :
-                                'bg-gray-500/20 text-gray-400'
-                              }`}>
-                                {user.membershipType}
-                              </span>
-                            </td>
-                            <td className="p-3 text-gray-300">
-                              {user.membershipType === 'PREMIUM' ? '$19.99' : 
-                               user.membershipType === 'BASIC' ? '$9.99' : '-'}
-                            </td>
-                          </tr>
-                        )
-                      })
+                      <>
+                        {membershipSales.map((sale: any) => {
+                          const date = new Date(sale.soldAt)
+                          const user = sale.user
+                          const membershipType = sale.membershipType || 'VIEWER'
+                          return (
+                            <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                              <td className="p-3 text-gray-300">{date.getFullYear()}</td>
+                              <td className="p-3 text-gray-300">{date.toLocaleString('default', { month: 'short' })}</td>
+                              <td className="p-3 text-gray-300">@{user?.username || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.legalName || user?.name || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.email || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.phone || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.location || '-'}</td>
+                              <td className="p-3">
+                                <span className={`badge text-xs ${
+                                  membershipType === 'PREMIUM' ? 'bg-purple-500/20 text-purple-400' :
+                                  membershipType === 'BASIC' || membershipType === 'SUBSCRIBER' ? 'bg-tank-accent/20 text-tank-accent' :
+                                  membershipType === 'ADVANCED' ? 'bg-blue-500/20 text-blue-400' :
+                                  membershipType === 'VIEWER' ? 'bg-slate-500/20 text-slate-300' :
+                                  'bg-gray-500/20 text-gray-400'
+                                }`}>
+                                  {membershipType}
+                                </span>
+                              </td>
+                              <td className="p-3 text-gray-300">
+                                {sale.billingPeriod === 'year' ? 'Yearly' : sale.billingPeriod === 'month' ? 'Monthly' : '-'}
+                              </td>
+                              <td className="p-3 text-gray-300">${Number(sale.amount || 0).toFixed(2)}</td>
+                            </tr>
+                          )
+                        })}
+                        <tr className="border-t border-tank-light bg-tank-light/10">
+                          <td className="p-3 text-white font-medium" colSpan={9}>Total</td>
+                          <td className="p-3 text-white font-medium">
+                            ${membershipSales.reduce((sum: number, sale: any) => sum + (Number(sale.amount) || 0), 0).toFixed(2)}
+                          </td>
+                        </tr>
+                      </>
                     )}
                   </tbody>
                 </table>
@@ -3592,51 +3649,182 @@ export default function AdminPage() {
           {/* Contents Sales Reports */}
           {activeTab === 'contentSales' && (
             <div className="space-y-4">
-              <div className="card overflow-x-auto">
-                <table className="w-full text-sm min-w-[1200px]">
-                  <thead>
-                    <tr className="border-b border-tank-light bg-[#2a7b9b]">
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Year</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Month</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Nickname</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">User Name</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Phone</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Media Title</th>
-                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Sold Price</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(!contentSales || contentSales.length === 0) ? (
-                      <tr>
-                        <td colSpan={9} className="p-8 text-center text-gray-500">
-                          No content sales data available yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      contentSales.map((sale: any) => {
-                        const date = new Date(sale.completedAt || sale.createdAt)
-                        return (
-                          <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
-                            <td className="p-3 text-gray-300">{date.getFullYear()}</td>
-                            <td className="p-3 text-gray-300">{date.toLocaleString('default', { month: 'short' })}</td>
-                            <td className="p-3 text-gray-300">@{sale.buyer?.username || '-'}</td>
-                            <td className="p-3 text-gray-300">{sale.buyer?.legalName || sale.buyer?.name || '-'}</td>
-                            <td className="p-3 text-gray-300">{sale.buyer?.email || '-'}</td>
-                            <td className="p-3 text-gray-300">{sale.buyer?.phone || '-'}</td>
-                            <td className="p-3 text-gray-300">{sale.buyer?.location || '-'}</td>
-                            <td className="p-3 text-gray-300 max-w-[200px] truncate" title={sale.media?.title}>
-                              {sale.media?.title || '-'}
-                            </td>
-                            <td className="p-3 text-gray-300">${sale.amount?.toFixed(2) || '0.00'}</td>
-                          </tr>
-                        )
-                      })
-                    )}
-                  </tbody>
-                </table>
+              <div className="flex flex-wrap gap-2">
+                {([
+                  { id: 'buyer', label: 'By Buyer' },
+                  { id: 'owner', label: 'By Content Owner' },
+                ] as { id: 'buyer' | 'owner'; label: string }[]).map((view) => (
+                  <button
+                    type="button"
+                    key={view.id}
+                    onClick={() => setContentSalesView(view.id)}
+                    className={`px-4 py-2 rounded-xl font-medium whitespace-nowrap ${
+                      contentSalesView === view.id
+                        ? 'bg-tank-accent text-tank-black'
+                        : 'bg-tank-gray text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    {view.label}
+                  </button>
+                ))}
               </div>
+
+              {contentSalesView === 'buyer' && (
+                <div className="card overflow-x-auto">
+                  <table className="w-full text-sm min-w-[1200px]">
+                    <thead>
+                      <tr className="border-b border-tank-light bg-[#2a7b9b]">
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Year</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Month</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Nickname</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">User Name</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Phone</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Media Title</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Sold Price</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(!contentSales || contentSales.length === 0) ? (
+                        <tr>
+                          <td colSpan={9} className="p-8 text-center text-gray-500">
+                            No content sales data available yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        contentSales.map((sale: any) => {
+                          const date = new Date(sale.completedAt || sale.createdAt)
+                          return (
+                            <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                              <td className="p-3 text-gray-300">{date.getFullYear()}</td>
+                              <td className="p-3 text-gray-300">{date.toLocaleString('default', { month: 'short' })}</td>
+                              <td className="p-3 text-gray-300">@{sale.buyer?.username || '-'}</td>
+                              <td className="p-3 text-gray-300">{sale.buyer?.legalName || sale.buyer?.name || '-'}</td>
+                              <td className="p-3 text-gray-300">{sale.buyer?.email || '-'}</td>
+                              <td className="p-3 text-gray-300">{sale.buyer?.phone || '-'}</td>
+                              <td className="p-3 text-gray-300">{sale.buyer?.location || '-'}</td>
+                              <td className="p-3 text-gray-300 max-w-[200px] truncate" title={sale.media?.title}>
+                                {sale.media?.title || '-'}
+                              </td>
+                              <td className="p-3 text-gray-300">${sale.amount?.toFixed(2) || '0.00'}</td>
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {contentSalesView === 'owner' && (
+                <div className="space-y-4">
+                  <div className="card overflow-x-auto">
+                    <div className="px-3 pt-3 pb-2">
+                      <h2 className="text-lg font-bold text-white">Sales by Content Owner</h2>
+                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner.</p>
+                    </div>
+                    <table className="w-full text-sm min-w-[1000px]">
+                      <thead>
+                        <tr className="border-b border-tank-light bg-[#2a7b9b]">
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Nickname</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">User Name</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Phone</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Items Sold</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Total Revenue</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {contentSalesByOwner.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="p-8 text-center text-gray-500">
+                              No content sales data available yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          <>
+                            {contentSalesByOwner.map((group) => (
+                              <tr key={group.ownerId} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                                <td className="p-3 text-gray-300">@{group.owner?.username || '-'}</td>
+                                <td className="p-3 text-gray-300">{group.owner?.legalName || group.owner?.name || '-'}</td>
+                                <td className="p-3 text-gray-300">{group.owner?.email || '-'}</td>
+                                <td className="p-3 text-gray-300">{group.owner?.phone || '-'}</td>
+                                <td className="p-3 text-gray-300">{group.owner?.location || '-'}</td>
+                                <td className="p-3 text-gray-300">{group.salesCount}</td>
+                                <td className="p-3 text-gray-300">${group.totalAmount.toFixed(2)}</td>
+                              </tr>
+                            ))}
+                            <tr className="border-t border-tank-light bg-tank-light/10">
+                              <td className="p-3 text-white font-medium" colSpan={5}>Total</td>
+                              <td className="p-3 text-white font-medium">
+                                {contentSalesByOwner.reduce((sum, group) => sum + group.salesCount, 0)}
+                              </td>
+                              <td className="p-3 text-white font-medium">
+                                ${contentSalesByOwner.reduce((sum, group) => sum + group.totalAmount, 0).toFixed(2)}
+                              </td>
+                            </tr>
+                          </>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="card overflow-x-auto">
+                    <div className="px-3 pt-3 pb-2">
+                      <h2 className="text-lg font-bold text-white">Sales Detail by Content Owner</h2>
+                      <p className="text-gray-400 text-xs mt-1">Each completed sale listed with the content owner contact information.</p>
+                    </div>
+                    <table className="w-full text-sm min-w-[1300px]">
+                      <thead>
+                        <tr className="border-b border-tank-light bg-[#2a7b9b]">
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Year</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Month</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Nickname</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">User Name</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Phone</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Buyer</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Media Title</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Sold Price</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {contentSalesOwnerDetails.length === 0 ? (
+                          <tr>
+                            <td colSpan={10} className="p-8 text-center text-gray-500">
+                              No content sales data available yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          contentSalesOwnerDetails.map((sale: any) => {
+                            const date = new Date(sale.completedAt || sale.createdAt)
+                            const owner = sale.owner || sale.media?.user
+                            return (
+                              <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                                <td className="p-3 text-gray-300">{date.getFullYear()}</td>
+                                <td className="p-3 text-gray-300">{date.toLocaleString('default', { month: 'short' })}</td>
+                                <td className="p-3 text-gray-300">@{owner?.username || '-'}</td>
+                                <td className="p-3 text-gray-300">{owner?.legalName || owner?.name || '-'}</td>
+                                <td className="p-3 text-gray-300">{owner?.email || '-'}</td>
+                                <td className="p-3 text-gray-300">{owner?.phone || '-'}</td>
+                                <td className="p-3 text-gray-300">{owner?.location || '-'}</td>
+                                <td className="p-3 text-gray-300">@{sale.buyer?.username || '-'}</td>
+                                <td className="p-3 text-gray-300 max-w-[200px] truncate" title={sale.media?.title}>
+                                  {sale.media?.title || '-'}
+                                </td>
+                                <td className="p-3 text-gray-300">${sale.amount?.toFixed(2) || '0.00'}</td>
+                              </tr>
+                            )
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

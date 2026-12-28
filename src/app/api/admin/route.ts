@@ -26,6 +26,7 @@ import {
   PurchaseDeleteLockError,
 } from '@/lib/purchaseDeleteLock'
 import { DEFAULT_MEMBERSHIP_PLANS, ensureMembershipPlans } from '@/lib/membershipPlans'
+import { getMembershipSalesReport } from '@/lib/membershipSalesReport'
 
 export const dynamic = 'force-dynamic'
 
@@ -654,34 +655,56 @@ export async function GET(request: Request) {
       return NextResponse.json({ blocked, blockingActive })
     }
 
+    if (action === 'membershipSales') {
+      const sales = await getMembershipSalesReport()
+      return NextResponse.json({ sales })
+    }
+
     if (action === 'contentSales') {
-      // Get content/media sales (completed purchases)
+      // Get content/media sales (completed purchases), including buyer and content owner
+      const salesUserSelect = {
+        id: true,
+        username: true,
+        name: true,
+        legalName: true,
+        email: true,
+        phone: true,
+        location: true,
+      } as const
       const sales = await prisma.purchase.findMany({
         where: { status: 'completed' },
         include: {
-          buyer: {
-            select: {
-              id: true,
-              username: true,
-              name: true,
-              legalName: true,
-              email: true,
-              phone: true,
-              location: true,
-            },
-          },
+          buyer: { select: salesUserSelect },
           media: {
             select: {
               id: true,
               title: true,
               type: true,
+              userId: true,
+              user: { select: salesUserSelect },
             },
           },
         },
         orderBy: { completedAt: 'desc' },
-        take: 100,
       })
-      return NextResponse.json({ sales })
+
+      const missingOwnerIds = Array.from(
+        new Set(sales.filter((sale) => !sale.media?.user).map((sale) => sale.sellerId).filter(Boolean))
+      )
+      const fallbackSellers = missingOwnerIds.length
+        ? await prisma.user.findMany({
+            where: { id: { in: missingOwnerIds } },
+            select: salesUserSelect,
+          })
+        : []
+      const sellerById = new Map(fallbackSellers.map((seller) => [seller.id, seller]))
+
+      return NextResponse.json({
+        sales: sales.map((sale) => ({
+          ...sale,
+          owner: sale.media?.user || sellerById.get(sale.sellerId) || null,
+        })),
+      })
     }
 
     if (action === 'media') {
