@@ -423,6 +423,17 @@ function TimePeriodFilter({ selected, onApply, compact }: {
   )
 }
 
+/** Terms §10.4: AMT keeps 30%; 70% is credited to the content owner. */
+function splitContentSaleRevenue(amount: number) {
+  const cents = Math.round((Number(amount) || 0) * 100)
+  const ownerCents = Math.round(cents * 0.7)
+  return {
+    total: cents / 100,
+    platform: (cents - ownerCents) / 100,
+    owner: ownerCents / 100,
+  }
+}
+
 export default function AdminPage() {
   const { data: session, status } = useSession()
   const router = useRouter()
@@ -1035,23 +1046,29 @@ export default function AdminPage() {
       owner: any
       salesCount: number
       totalAmount: number
+      platformAmount: number
+      ownerAmount: number
       sales: any[]
     }>()
     for (const sale of contentSales) {
       const owner = sale.owner || sale.media?.user || null
       const ownerId = owner?.id || sale.sellerId || 'unknown'
       const existing = groups.get(ownerId)
-      const amount = Number(sale.amount) || 0
+      const split = splitContentSaleRevenue(sale.amount)
       if (existing) {
         existing.salesCount += 1
-        existing.totalAmount += amount
+        existing.totalAmount += split.total
+        existing.platformAmount += split.platform
+        existing.ownerAmount += split.owner
         existing.sales.push(sale)
       } else {
         groups.set(ownerId, {
           ownerId,
           owner,
           salesCount: 1,
-          totalAmount: amount,
+          totalAmount: split.total,
+          platformAmount: split.platform,
+          ownerAmount: split.owner,
           sales: [sale],
         })
       }
@@ -1073,6 +1090,51 @@ export default function AdminPage() {
       })
     )
   }, [contentSalesByOwner])
+
+  const membershipSalesBySubscriber = useMemo(() => {
+    const groups = new Map<string, {
+      subscriberId: string
+      user: any
+      membershipType: string
+      billingPeriod: string | null
+      payments: number
+      totalAmount: number
+      latestSoldAt: number
+    }>()
+    for (const sale of membershipSales) {
+      const user = sale.user || null
+      const subscriberId = user?.id || user?.email || sale.id
+      const soldAt = new Date(sale.soldAt).getTime()
+      const amount = Number(sale.amount) || 0
+      const existing = groups.get(subscriberId)
+      if (existing) {
+        existing.payments += 1
+        existing.totalAmount += amount
+        if (soldAt >= existing.latestSoldAt) {
+          existing.latestSoldAt = soldAt
+          existing.membershipType = sale.membershipType || existing.membershipType
+          existing.billingPeriod = sale.billingPeriod || existing.billingPeriod
+          if (user) existing.user = user
+        }
+      } else {
+        groups.set(subscriberId, {
+          subscriberId,
+          user,
+          membershipType: sale.membershipType || 'VIEWER',
+          billingPeriod: sale.billingPeriod || null,
+          payments: 1,
+          totalAmount: amount,
+          latestSoldAt: soldAt,
+        })
+      }
+    }
+    return Array.from(groups.values()).sort((a, b) => {
+      if (b.totalAmount !== a.totalAmount) return b.totalAmount - a.totalAmount
+      const aName = a.user?.username || ''
+      const bName = b.user?.username || ''
+      return aName.localeCompare(bName)
+    })
+  }, [membershipSales])
 
   useEffect(() => {
     if (isAppAdminRole(session?.user?.role)) {
@@ -3577,6 +3639,82 @@ export default function AdminPage() {
           {activeTab === 'membershipSales' && (
             <div className="space-y-4">
               <div className="card overflow-x-auto">
+                <div className="px-3 pt-3 pb-2">
+                  <h2 className="text-lg font-bold text-white">Summary by Subscriber</h2>
+                  <p className="text-gray-400 text-xs mt-1">Membership payments grouped by subscriber.</p>
+                </div>
+                <table className="w-full text-sm min-w-[1200px]">
+                  <thead>
+                    <tr className="border-b border-tank-light bg-[#2a7b9b]">
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Nickname</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">User Name</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Phone</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Membership</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Billing</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Payments</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Total Revenue</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {membershipSalesBySubscriber.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="p-8 text-center text-gray-500">
+                          No membership sales data available yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      <>
+                        {membershipSalesBySubscriber.map((group) => {
+                          const membershipType = group.membershipType || 'VIEWER'
+                          const user = group.user
+                          return (
+                            <tr key={group.subscriberId} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                              <td className="p-3 text-gray-300">@{user?.username || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.legalName || user?.name || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.email || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.phone || '-'}</td>
+                              <td className="p-3 text-gray-300">{user?.location || '-'}</td>
+                              <td className="p-3">
+                                <span className={`badge text-xs ${
+                                  membershipType === 'PREMIUM' ? 'bg-purple-500/20 text-purple-400' :
+                                  membershipType === 'BASIC' || membershipType === 'SUBSCRIBER' ? 'bg-tank-accent/20 text-tank-accent' :
+                                  membershipType === 'ADVANCED' ? 'bg-blue-500/20 text-blue-400' :
+                                  membershipType === 'VIEWER' ? 'bg-slate-500/20 text-slate-300' :
+                                  'bg-gray-500/20 text-gray-400'
+                                }`}>
+                                  {membershipType}
+                                </span>
+                              </td>
+                              <td className="p-3 text-gray-300">
+                                {group.billingPeriod === 'year' ? 'Yearly' : group.billingPeriod === 'month' ? 'Monthly' : '-'}
+                              </td>
+                              <td className="p-3 text-gray-300">{group.payments}</td>
+                              <td className="p-3 text-gray-300">${group.totalAmount.toFixed(2)}</td>
+                            </tr>
+                          )
+                        })}
+                        <tr className="border-t border-tank-light bg-tank-light/10">
+                          <td className="p-3 text-white font-medium" colSpan={7}>Total</td>
+                          <td className="p-3 text-white font-medium">
+                            {membershipSalesBySubscriber.reduce((sum, group) => sum + group.payments, 0)}
+                          </td>
+                          <td className="p-3 text-white font-medium">
+                            ${membershipSalesBySubscriber.reduce((sum, group) => sum + group.totalAmount, 0).toFixed(2)}
+                          </td>
+                        </tr>
+                      </>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="card overflow-x-auto">
+                <div className="px-3 pt-3 pb-2">
+                  <h2 className="text-lg font-bold text-white">Membership Sales Details</h2>
+                  <p className="text-gray-400 text-xs mt-1">Each membership payment listed by date.</p>
+                </div>
                 <table className="w-full text-sm min-w-[1300px]">
                   <thead>
                     <tr className="border-b border-tank-light bg-[#2a7b9b]">
@@ -3671,7 +3809,7 @@ export default function AdminPage() {
 
               {contentSalesView === 'buyer' && (
                 <div className="card overflow-x-auto">
-                  <table className="w-full text-sm min-w-[1200px]">
+                  <table className="w-full text-sm min-w-[1400px]">
                     <thead>
                       <tr className="border-b border-tank-light bg-[#2a7b9b]">
                         <th className="text-left p-3 text-white font-medium whitespace-nowrap">Year</th>
@@ -3683,18 +3821,21 @@ export default function AdminPage() {
                         <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
                         <th className="text-left p-3 text-white font-medium whitespace-nowrap">Media Title</th>
                         <th className="text-left p-3 text-white font-medium whitespace-nowrap">Sold Price</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">AiMediaTank</th>
+                        <th className="text-left p-3 text-white font-medium whitespace-nowrap">Content Owner</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(!contentSales || contentSales.length === 0) ? (
                         <tr>
-                          <td colSpan={9} className="p-8 text-center text-gray-500">
+                          <td colSpan={11} className="p-8 text-center text-gray-500">
                             No content sales data available yet.
                           </td>
                         </tr>
                       ) : (
                         contentSales.map((sale: any) => {
                           const date = new Date(sale.completedAt || sale.createdAt)
+                          const split = splitContentSaleRevenue(sale.amount)
                           return (
                             <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
                               <td className="p-3 text-gray-300">{date.getFullYear()}</td>
@@ -3707,7 +3848,9 @@ export default function AdminPage() {
                               <td className="p-3 text-gray-300 max-w-[200px] truncate" title={sale.media?.title}>
                                 {sale.media?.title || '-'}
                               </td>
-                              <td className="p-3 text-gray-300">${sale.amount?.toFixed(2) || '0.00'}</td>
+                              <td className="p-3 text-gray-300">${split.total.toFixed(2)}</td>
+                              <td className="p-3 text-gray-300">${split.platform.toFixed(2)}</td>
+                              <td className="p-3 text-gray-300">${split.owner.toFixed(2)}</td>
                             </tr>
                           )
                         })
@@ -3722,9 +3865,9 @@ export default function AdminPage() {
                   <div className="card overflow-x-auto">
                     <div className="px-3 pt-3 pb-2">
                       <h2 className="text-lg font-bold text-white">Sales by Content Owner</h2>
-                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner.</p>
+                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner. AiMediaTank keeps 30%; the content owner is credited 70%.</p>
                     </div>
-                    <table className="w-full text-sm min-w-[1000px]">
+                    <table className="w-full text-sm min-w-[1200px]">
                       <thead>
                         <tr className="border-b border-tank-light bg-[#2a7b9b]">
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Nickname</th>
@@ -3734,12 +3877,14 @@ export default function AdminPage() {
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Country</th>
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Items Sold</th>
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Total Revenue</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">AiMediaTank</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Content Owner</th>
                         </tr>
                       </thead>
                       <tbody>
                         {contentSalesByOwner.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="p-8 text-center text-gray-500">
+                            <td colSpan={9} className="p-8 text-center text-gray-500">
                               No content sales data available yet.
                             </td>
                           </tr>
@@ -3754,6 +3899,8 @@ export default function AdminPage() {
                                 <td className="p-3 text-gray-300">{group.owner?.location || '-'}</td>
                                 <td className="p-3 text-gray-300">{group.salesCount}</td>
                                 <td className="p-3 text-gray-300">${group.totalAmount.toFixed(2)}</td>
+                                <td className="p-3 text-gray-300">${group.platformAmount.toFixed(2)}</td>
+                                <td className="p-3 text-gray-300">${group.ownerAmount.toFixed(2)}</td>
                               </tr>
                             ))}
                             <tr className="border-t border-tank-light bg-tank-light/10">
@@ -3763,6 +3910,12 @@ export default function AdminPage() {
                               </td>
                               <td className="p-3 text-white font-medium">
                                 ${contentSalesByOwner.reduce((sum, group) => sum + group.totalAmount, 0).toFixed(2)}
+                              </td>
+                              <td className="p-3 text-white font-medium">
+                                ${contentSalesByOwner.reduce((sum, group) => sum + group.platformAmount, 0).toFixed(2)}
+                              </td>
+                              <td className="p-3 text-white font-medium">
+                                ${contentSalesByOwner.reduce((sum, group) => sum + group.ownerAmount, 0).toFixed(2)}
                               </td>
                             </tr>
                           </>
@@ -3776,7 +3929,7 @@ export default function AdminPage() {
                       <h2 className="text-lg font-bold text-white">Sales Detail by Content Owner</h2>
                       <p className="text-gray-400 text-xs mt-1">Each completed sale listed with the content owner contact information.</p>
                     </div>
-                    <table className="w-full text-sm min-w-[1300px]">
+                    <table className="w-full text-sm min-w-[1500px]">
                       <thead>
                         <tr className="border-b border-tank-light bg-[#2a7b9b]">
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Year</th>
@@ -3789,12 +3942,14 @@ export default function AdminPage() {
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Buyer</th>
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Media Title</th>
                           <th className="text-left p-3 text-white font-medium whitespace-nowrap">Sold Price</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">AiMediaTank</th>
+                          <th className="text-left p-3 text-white font-medium whitespace-nowrap">Content Owner</th>
                         </tr>
                       </thead>
                       <tbody>
                         {contentSalesOwnerDetails.length === 0 ? (
                           <tr>
-                            <td colSpan={10} className="p-8 text-center text-gray-500">
+                            <td colSpan={12} className="p-8 text-center text-gray-500">
                               No content sales data available yet.
                             </td>
                           </tr>
@@ -3802,6 +3957,7 @@ export default function AdminPage() {
                           contentSalesOwnerDetails.map((sale: any) => {
                             const date = new Date(sale.completedAt || sale.createdAt)
                             const owner = sale.owner || sale.media?.user
+                            const split = splitContentSaleRevenue(sale.amount)
                             return (
                               <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
                                 <td className="p-3 text-gray-300">{date.getFullYear()}</td>
@@ -3815,7 +3971,9 @@ export default function AdminPage() {
                                 <td className="p-3 text-gray-300 max-w-[200px] truncate" title={sale.media?.title}>
                                   {sale.media?.title || '-'}
                                 </td>
-                                <td className="p-3 text-gray-300">${sale.amount?.toFixed(2) || '0.00'}</td>
+                                <td className="p-3 text-gray-300">${split.total.toFixed(2)}</td>
+                                <td className="p-3 text-gray-300">${split.platform.toFixed(2)}</td>
+                                <td className="p-3 text-gray-300">${split.owner.toFixed(2)}</td>
                               </tr>
                             )
                           })
