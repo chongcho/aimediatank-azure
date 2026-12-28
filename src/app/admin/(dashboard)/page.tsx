@@ -423,10 +423,10 @@ function TimePeriodFilter({ selected, onApply, compact }: {
   )
 }
 
-/** Terms §10.4: AMT keeps 30%; 70% is credited to the content owner. */
+/** Terms §10.4: AMT keeps 49%; 51% is credited to the content owner. */
 function splitContentSaleRevenue(amount: number) {
   const cents = Math.round((Number(amount) || 0) * 100)
-  const ownerCents = Math.round(cents * 0.7)
+  const ownerCents = Math.round(cents * 0.51)
   return {
     total: cents / 100,
     platform: (cents - ownerCents) / 100,
@@ -3865,7 +3865,7 @@ export default function AdminPage() {
                   <div className="card overflow-x-auto">
                     <div className="px-3 pt-3 pb-2">
                       <h2 className="text-lg font-bold text-white">Sales by Content Owner</h2>
-                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner. AiMediaTank keeps 30%; the content owner is credited 70%.</p>
+                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner. AiMediaTank keeps 49%; the content owner is credited 51%.</p>
                     </div>
                     <table className="w-full text-sm min-w-[1200px]">
                       <thead>

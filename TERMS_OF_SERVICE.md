@@ -1,6 +1,6 @@
 # AI Media Tank (AMT) — Terms of Service
 
-**Effective:** December 20, 2024 · **Last Updated:** October 14, 2026
+**Effective:** December 20, 2024 · **Last Updated:** December 28, 2026
 
 ---
 
@@ -270,8 +270,8 @@ Use of payment services may also be subject to the terms of the applicable payme
 
 For each completed sale:
 
-- AI Media Tank, LLC (AMT) retains 30% Processing Fee
-- 70% is credited to the Seller
+- AI Media Tank, LLC (AMT) retains 49% Processing Fee
+- 51% is credited to the Seller
 
 Processing fees may be modified for future transactions at the Company's discretion.
 

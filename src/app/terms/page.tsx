@@ -48,7 +48,7 @@ function TermsPageContent() {
 
       <div className="card prose prose-invert max-w-none">
         <h1 className="text-2xl font-bold text-tank-accent mb-2">Terms of Service</h1>
-        <p className="text-gray-400 text-sm mb-8">Effective: December 20, 2024 &middot; Last Updated: October 14, 2026</p>
+        <p className="text-gray-400 text-sm mb-8">Effective: December 20, 2024 &middot; Last Updated: December 28, 2026</p>
 
         {/* 1. Acceptance */}
         <h2 className="text-xl font-bold mt-10 mb-4 text-white">1. Acceptance of Terms</h2>
@@ -289,7 +289,7 @@ function TermsPageContent() {
         <h3 className="text-lg font-semibold mt-6 mb-3">10.3 Payment Processing</h3>
         <p className="text-gray-300 mb-4">Buyers pay the listed price plus applicable taxes through the Platform. Payments may be processed through third-party payment providers. AI Media Tank, LLC (AMT) acts as a marketplace facilitator and payment intermediary. Use of payment services may also be subject to the terms of the applicable payment processor.</p>
         <h3 className="text-lg font-semibold mt-6 mb-3">10.4 Platform Processing Fee</h3>
-        <p className="text-gray-300 mb-4">For each completed sale: AI Media Tank, LLC (AMT) retains 30% Processing Fee; 70% is credited to the Seller. Processing fees may be modified for future transactions at the Company&apos;s discretion.</p>
+        <p className="text-gray-300 mb-4">For each completed sale: AI Media Tank, LLC (AMT) retains 49% Processing Fee; 51% is credited to the Seller. Processing fees may be modified for future transactions at the Company&apos;s discretion.</p>
         <h3 className="text-lg font-semibold mt-6 mb-3">10.5 Seller Payouts</h3>
         <p className="text-gray-300 mb-4">Seller earnings accumulate in their account. Withdrawals occur when the account balance reaches $50 USD or more. If a seller withdraws below $50: the seller is responsible for transaction fees; fees may be up to 10% depending on payment method. Sellers are responsible for any applicable taxes and reporting obligations related to their earnings.</p>
         <h3 className="text-lg font-semibold mt-6 mb-3">10.6 Seller Representations</h3>
@@ -461,7 +461,7 @@ function TermsPageFallback() {
       </div>
       <div className="card prose prose-invert max-w-none">
         <h1 className="text-2xl font-bold text-tank-accent mb-2">Terms of Service</h1>
-        <p className="text-gray-400 text-sm mb-8">Effective: December 20, 2024 · Last Updated: October 14, 2026</p>
+        <p className="text-gray-400 text-sm mb-8">Effective: December 20, 2024 · Last Updated: December 28, 2026</p>
         <p className="text-gray-400">Loading...</p>
       </div>
     </div>
