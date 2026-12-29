@@ -5,24 +5,28 @@ alwaysApply: true
 
 # Azure deployment policy
 
-## Standard release (one push to `staging`)
+## Staging deploy (push to `staging`)
 
 1. **Commit** on `staging` and `git push origin staging`.
-2. **Sync branches** — `sync-branches.yml` merges `staging` → `main` and pushes `main`.
-3. **Deploy everywhere** (automatic):
-   - **Staging** — `azure-deploy-staging.yml` on `staging` push → `aimediatank-staging`
-   - **Production** — `sync-branches.yml` triggers `azure-deploy.yml` on `main` after sync → `aimediatank.com`
+2. **Staging only** — `azure-deploy-staging.yml` on `staging` push → `aimediatank-staging`.
+3. Do **not** sync `main` or deploy production as part of the staging push.
 
-Do **not** manually trigger production immediately after pushing `staging`; wait for sync to finish. Manual `workflow_dispatch` before sync finishes can deploy a stale SHA (GITHUB_TOKEN pushes do not fire `on: push` workflows).
+## Production release (after staging is verified)
+
+1. Confirm the staging deploy is healthy.
+2. Run **Sync main from staging** (`sync-branches.yml` `workflow_dispatch`).
+3. That workflow points `main` at the staging tip, then triggers **Deploy to Azure Production** → `aimediatank.com`.
+
+Do **not** manually trigger production before the sync finishes. Manual `workflow_dispatch` of production before sync finishes can deploy a stale SHA (GITHUB_TOKEN pushes do not fire `on: push` workflows).
 
 ## Branches
 
-- **`staging`**: integration / test tip; push here to run the full release pipeline.
-- **`main`**: production tip; updated by sync before each production deploy.
+- **`staging`**: integration / test tip; push here to deploy staging only.
+- **`main`**: production tip; updated by the manual sync after staging verification.
 
-## Manual-only (optional)
+## Manual-only
 
-- **iOS TestFlight** — `ios-testflight.yml` (not part of the default staging push chain).
-- **Android Closed Testing** — `android-internal.yml` (manual `workflow_dispatch`; uploads to Play Closed testing track `AiMediaTank` + Firebase App Distribution email).
-- **Sync main from staging** alone — `workflow_dispatch` on `sync-branches.yml` (rare; normal releases already sync).
-- **Production** — `workflow_dispatch` still available for retries; use `--ref main` after sync when retrying.
+- **Promote staging to production** — `workflow_dispatch` on `sync-branches.yml` after staging verification.
+- **Production retry** — `workflow_dispatch` on `azure-deploy.yml`; use `--ref main` after sync.
+- **iOS TestFlight** — `ios-testflight.yml`.
+- **Android Closed Testing** — `android-internal.yml` (uploads to Play Closed testing track `AiMediaTank` + Firebase App Distribution email).

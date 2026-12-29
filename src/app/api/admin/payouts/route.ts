@@ -119,6 +119,12 @@ export async function POST(request: Request) {
       if (!['pending_approval', 'failed'].includes(payout.status)) {
         return NextResponse.json({ error: 'Only pending or failed payouts can be rejected' }, { status: 400 })
       }
+      if (payout.providerPayoutId) {
+        return NextResponse.json(
+          { error: 'This payout was already sent by the provider. Retry Pay to finish recording it.' },
+          { status: 400 }
+        )
+      }
       await releaseReservedEarnings(payout.id)
       const updated = await prisma.sellerPayout.update({
         where: { id: payout.id },
@@ -152,19 +158,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Only pending or failed payouts can be paid' }, { status: 400 })
     }
 
+    let providerPayoutId = payout.providerPayoutId || ''
     try {
-      const providerPayoutId =
-        payout.method === 'paypal'
-          ? await sendPayPalPayout({
-              payoutId: payout.id,
-              email: payout.destination,
-              amount: payout.amount,
-            })
-          : await sendStripeConnectTransfer({
-              accountId: payout.destination,
-              amount: payout.amount,
-              payoutId: payout.id,
-            })
+      if (!providerPayoutId) {
+        providerPayoutId =
+          payout.method === 'paypal'
+            ? await sendPayPalPayout({
+                payoutId: payout.id,
+                email: payout.destination,
+                amount: payout.amount,
+              })
+            : await sendStripeConnectTransfer({
+                accountId: payout.destination,
+                amount: payout.amount,
+                payoutId: payout.id,
+              })
+        await prisma.sellerPayout.update({
+          where: { id: payout.id },
+          data: { providerPayoutId },
+        })
+      }
 
       await markReservedEarningsPaid(payout.id)
       const updated = await prisma.sellerPayout.update({
@@ -194,20 +207,26 @@ export async function POST(request: Request) {
       }).catch(() => {})
       return NextResponse.json({ payout: updated })
     } catch (error: any) {
+      const recordedId = providerPayoutId || payout.providerPayoutId || null
+      const failNote = recordedId
+        ? `Provider payout sent (${recordedId}), but recording failed: ${error?.message || 'database update failed'}`
+        : error?.message || 'Provider payout failed'
       const failed = await prisma.sellerPayout.update({
         where: { id: payout.id },
         data: {
           status: 'failed',
-          adminNote: error?.message || 'Provider payout failed',
+          providerPayoutId: recordedId,
+          adminNote: failNote,
           reviewedBy: auth.session.user.id,
           reviewedAt: new Date(),
         },
       })
       await logAdminAction(auth.session.user.id, 'FAIL_SELLER_PAYOUT', payout.id, {
-        error: error?.message || 'Provider payout failed',
+        error: failNote,
+        providerPayoutId: recordedId,
       })
       return NextResponse.json(
-        { error: error?.message || 'Provider payout failed', payout: failed },
+        { error: failNote, payout: failed },
         { status: 502 }
       )
     }

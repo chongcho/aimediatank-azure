@@ -377,7 +377,8 @@ aimediatank-azure/
 
 | Task | Command |
 |------|---------|
-| Deploy | `git push origin main` |
+| Deploy staging | `git push origin staging` |
+| Promote to production | After staging is verified, run **Sync main from staging** (`workflow_dispatch`) |
 | View logs | `az webapp log tail --name aimediatank-azure --resource-group aimediatank-rg` |
 | SSH | `az webapp ssh --name aimediatank-azure --resource-group aimediatank-rg` |
 | Restart | `az webapp restart --name aimediatank-azure --resource-group aimediatank-rg` |

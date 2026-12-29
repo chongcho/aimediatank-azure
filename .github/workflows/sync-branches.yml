@@ -1,15 +1,13 @@
 name: Sync main from staging
 
-# Release pipeline (push to staging):
-#   1. azure-deploy-staging.yml — deploy staging Azure app
-#   2. This workflow — point main at the staging tip (same SHA), then trigger production
-#   3. azure-deploy.yml — deploy production (aimediatank.com)
-#   4. android-internal.yml — manual workflow_dispatch only (Closed testing track AiMediaTank)
+# Release pipeline:
+#   1. Push to staging → azure-deploy-staging.yml deploys staging only
+#   2. After staging is verified, run this workflow manually
+#   3. This workflow points main at the staging tip, then triggers production
+#   4. azure-deploy.yml deploys production (aimediatank.com)
+#   5. android-internal.yml — manual workflow_dispatch only (Closed testing track AiMediaTank)
 
 on:
-  push:
-    branches:
-      - staging
   workflow_dispatch:
 
 permissions:
@@ -18,8 +16,6 @@ permissions:
 
 jobs:
   sync:
-    # Prevent infinite loop: when this workflow pushes, actor is github-actions[bot]
-    if: ${{ github.actor != 'github-actions[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -84,4 +80,3 @@ jobs:
             sleep "${sleep_secs}"
             sleep_secs=$((sleep_secs + 10))
           done
-
