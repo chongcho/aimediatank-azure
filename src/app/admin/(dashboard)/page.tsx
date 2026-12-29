@@ -151,7 +151,7 @@ interface ChatMessage {
   }
 }
 
-type TabType = 'dashboard' | 'analytics' | 'users' | 'media' | 'chat' | 'membershipSales' | 'contentSales' | 'adSales' | 'membership' | 'promotions' | 'games' | 'authentication' | 'manageAccount' | 'navbar' | 'layout' | 'mediaDetail' | 'badges' | 'cropTool' | 'standaloneCropTool' | 'tools' | 'accessLogs' | 'blockedIps'
+type TabType = 'dashboard' | 'analytics' | 'users' | 'media' | 'chat' | 'membershipSales' | 'contentSales' | 'payouts' | 'adSales' | 'membership' | 'promotions' | 'games' | 'authentication' | 'manageAccount' | 'navbar' | 'layout' | 'mediaDetail' | 'badges' | 'cropTool' | 'standaloneCropTool' | 'tools' | 'accessLogs' | 'blockedIps'
 
 interface CropToolSettings {
   id?: string
@@ -434,6 +434,17 @@ function splitContentSaleRevenue(amount: number) {
   }
 }
 
+function contentSaleSplit(sale: any) {
+  if (sale?.sellerEarning) {
+    return {
+      total: Number(sale.amount) || 0,
+      platform: Number(sale.sellerEarning.platformAmount) || 0,
+      owner: Number(sale.sellerEarning.ownerAmount) || 0,
+    }
+  }
+  return splitContentSaleRevenue(sale?.amount)
+}
+
 export default function AdminPage() {
   const { data: session, status } = useSession()
   const router = useRouter()
@@ -446,6 +457,9 @@ export default function AdminPage() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [contentSales, setContentSales] = useState<any[]>([])
   const [contentSalesView, setContentSalesView] = useState<'buyer' | 'owner'>('owner')
+  const [sellerPayouts, setSellerPayouts] = useState<any[]>([])
+  const [unpaidSellerBalances, setUnpaidSellerBalances] = useState<any[]>([])
+  const [payoutActionId, setPayoutActionId] = useState('')
   const [membershipSales, setMembershipSales] = useState<any[]>([])
   const [membershipPlans, setMembershipPlans] = useState<MembershipPlan[]>([])
   const [membershipLoading, setMembershipLoading] = useState(false)
@@ -1054,7 +1068,7 @@ export default function AdminPage() {
       const owner = sale.owner || sale.media?.user || null
       const ownerId = owner?.id || sale.sellerId || 'unknown'
       const existing = groups.get(ownerId)
-      const split = splitContentSaleRevenue(sale.amount)
+      const split = contentSaleSplit(sale)
       if (existing) {
         existing.salesCount += 1
         existing.totalAmount += split.total
@@ -1238,6 +1252,11 @@ export default function AdminPage() {
         const res = await adminFetch('/api/admin?action=contentSales')
         const data = await res.json()
         setContentSales(data.sales || [])
+      } else if (activeTab === 'payouts') {
+        const res = await adminFetch('/api/admin/payouts')
+        const data = await res.json()
+        setSellerPayouts(data.payouts || [])
+        setUnpaidSellerBalances(data.unpaidBalances || [])
       } else if (activeTab === 'membership') {
         const res = await adminFetch('/api/admin?action=membershipPlans')
         const data = await res.json()
@@ -1503,6 +1522,37 @@ export default function AdminPage() {
       alert('Failed to reset plans')
     } finally {
       setMembershipLoading(false)
+    }
+  }
+
+  const reviewSellerPayout = async (payoutId: string, action: 'approve' | 'reject') => {
+    let note = ''
+    if (action === 'reject') {
+      const entered = window.prompt('Optional rejection note')
+      if (entered === null) return
+      note = entered
+    }
+    if (action === 'approve' && !window.confirm('Approve and send this payout now?')) return
+    setPayoutActionId(payoutId)
+    try {
+      const res = await adminFetch('/api/admin/payouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, payoutId, note }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        alert(data.error || 'Failed to update payout')
+      }
+      const refresh = await adminFetch('/api/admin/payouts')
+      const refreshed = await refresh.json()
+      setSellerPayouts(refreshed.payouts || [])
+      setUnpaidSellerBalances(refreshed.unpaidBalances || [])
+    } catch (error) {
+      console.error('Error reviewing payout:', error)
+      alert('Failed to update payout')
+    } finally {
+      setPayoutActionId('')
     }
   }
   
@@ -2431,6 +2481,7 @@ export default function AdminPage() {
           { id: 'tools', label: 'Tools' },
           { id: 'membershipSales', label: 'Membership Sales Reports' },
           { id: 'contentSales', label: 'Contents Sales Reports' },
+          { id: 'payouts', label: 'Content Owner Payouts' },
           { id: 'adSales', label: 'Ad Sales Reports' },
           { id: 'accessLogs', label: 'Access Logs' },
           { id: 'blockedIps', label: 'Blocked IPs' },
@@ -3835,7 +3886,7 @@ export default function AdminPage() {
                       ) : (
                         contentSales.map((sale: any) => {
                           const date = new Date(sale.completedAt || sale.createdAt)
-                          const split = splitContentSaleRevenue(sale.amount)
+                          const split = contentSaleSplit(sale)
                           return (
                             <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
                               <td className="p-3 text-gray-300">{date.getFullYear()}</td>
@@ -3865,7 +3916,7 @@ export default function AdminPage() {
                   <div className="card overflow-x-auto">
                     <div className="px-3 pt-3 pb-2">
                       <h2 className="text-lg font-bold text-white">Sales by Content Owner</h2>
-                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner. AiMediaTank keeps 49%; the content owner is credited 51%.</p>
+                      <p className="text-gray-400 text-xs mt-1">Completed content sales grouped by the media owner. AiMediaTank keeps 49%; the content owner is credited 51% of net proceeds. Apple in-app sales use Apple&apos;s net proceeds after Apple&apos;s commission.</p>
                     </div>
                     <table className="w-full text-sm min-w-[1200px]">
                       <thead>
@@ -3957,7 +4008,7 @@ export default function AdminPage() {
                           contentSalesOwnerDetails.map((sale: any) => {
                             const date = new Date(sale.completedAt || sale.createdAt)
                             const owner = sale.owner || sale.media?.user
-                            const split = splitContentSaleRevenue(sale.amount)
+                            const split = contentSaleSplit(sale)
                             return (
                               <tr key={sale.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
                                 <td className="p-3 text-gray-300">{date.getFullYear()}</td>
@@ -3983,6 +4034,107 @@ export default function AdminPage() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {activeTab === 'payouts' && (
+            <div className="space-y-4">
+              <div className="card overflow-x-auto">
+                <div className="px-3 pt-3 pb-2">
+                  <h2 className="text-lg font-bold text-white">Payout requests</h2>
+                  <p className="text-gray-400 text-xs mt-1">Approve to send Stripe or PayPal payouts. Reject to return reserved earnings to the owner&apos;s accumulated balance.</p>
+                </div>
+                <table className="w-full text-sm min-w-[1100px]">
+                  <thead>
+                    <tr className="border-b border-tank-light bg-[#2a7b9b]">
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Requested</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Owner</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Amount</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Method</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Destination</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Status</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Note</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sellerPayouts.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="p-8 text-center text-gray-500">No payout requests yet.</td>
+                      </tr>
+                    ) : (
+                      sellerPayouts.map((payout: any) => (
+                        <tr key={payout.id} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                          <td className="p-3 text-gray-300 whitespace-nowrap">{new Date(payout.requestedAt).toLocaleString()}</td>
+                          <td className="p-3 text-gray-300">@{payout.seller?.username || '-'}</td>
+                          <td className="p-3 text-gray-300">{payout.seller?.email || '-'}</td>
+                          <td className="p-3 text-gray-300">${Number(payout.amount).toFixed(2)}</td>
+                          <td className="p-3 text-gray-300 capitalize">{payout.method}</td>
+                          <td className="p-3 text-gray-300 max-w-[180px] truncate" title={payout.destination}>{payout.destination}</td>
+                          <td className="p-3 text-gray-300 capitalize">{String(payout.status || '').replace('_', ' ')}</td>
+                          <td className="p-3 text-gray-300 max-w-[180px] truncate" title={payout.adminNote || ''}>{payout.adminNote || '-'}</td>
+                          <td className="p-3 text-gray-300 whitespace-nowrap">
+                            {['pending_approval', 'failed'].includes(payout.status) ? (
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  className="px-3 py-1 rounded-lg bg-tank-accent text-tank-black text-xs font-medium disabled:opacity-50"
+                                  disabled={payoutActionId === payout.id}
+                                  onClick={() => reviewSellerPayout(payout.id, 'approve')}
+                                >
+                                  Pay
+                                </button>
+                                <button
+                                  type="button"
+                                  className="px-3 py-1 rounded-lg bg-tank-gray text-white text-xs font-medium disabled:opacity-50"
+                                  disabled={payoutActionId === payout.id}
+                                  onClick={() => reviewSellerPayout(payout.id, 'reject')}
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="card overflow-x-auto">
+                <div className="px-3 pt-3 pb-2">
+                  <h2 className="text-lg font-bold text-white">Unpaid owner balances</h2>
+                  <p className="text-gray-400 text-xs mt-1">Accumulated and in-review earnings that have not been paid yet.</p>
+                </div>
+                <table className="w-full text-sm min-w-[700px]">
+                  <thead>
+                    <tr className="border-b border-tank-light bg-[#2a7b9b]">
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Owner</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Email</th>
+                      <th className="text-left p-3 text-white font-medium whitespace-nowrap">Unpaid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {unpaidSellerBalances.length === 0 ? (
+                      <tr>
+                        <td colSpan={3} className="p-8 text-center text-gray-500">No unpaid owner balances.</td>
+                      </tr>
+                    ) : (
+                      unpaidSellerBalances.map((row: any) => (
+                        <tr key={row.sellerId} className="border-b border-tank-light/50 hover:bg-tank-light/20 even:bg-[#c5d9e0]/10">
+                          <td className="p-3 text-gray-300">@{row.seller?.username || '-'}</td>
+                          <td className="p-3 text-gray-300">{row.seller?.email || '-'}</td>
+                          <td className="p-3 text-gray-300">${Number(row.unpaid).toFixed(2)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

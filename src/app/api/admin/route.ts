@@ -27,6 +27,7 @@ import {
 } from '@/lib/purchaseDeleteLock'
 import { DEFAULT_MEMBERSHIP_PLANS, ensureMembershipPlans } from '@/lib/membershipPlans'
 import { getMembershipSalesReport } from '@/lib/membershipSalesReport'
+import { assertNoUnpaidSellerBalance, UnpaidSellerBalanceError } from '@/lib/sellerEarnings'
 
 export const dynamic = 'force-dynamic'
 
@@ -661,6 +662,8 @@ export async function GET(request: Request) {
     }
 
     if (action === 'contentSales') {
+      const { backfillSellerEarnings } = await import('@/lib/sellerEarnings')
+      await backfillSellerEarnings()
       // Get content/media sales (completed purchases), including buyer and content owner
       const salesUserSelect = {
         id: true,
@@ -682,6 +685,16 @@ export async function GET(request: Request) {
               type: true,
               userId: true,
               user: { select: salesUserSelect },
+            },
+          },
+          sellerEarning: {
+            select: {
+              source: true,
+              chargedAmount: true,
+              appleFee: true,
+              netProceeds: true,
+              ownerAmount: true,
+              platformAmount: true,
             },
           },
         },
@@ -1669,6 +1682,7 @@ export async function POST(request: Request) {
         const recipientName = deleteUsername || userToDelete?.username
 
         await assertOwnerCanDeleteAccount(targetId)
+        await assertNoUnpaidSellerBalance(targetId)
         
         await prisma.user.delete({
           where: { id: targetId },
@@ -3091,6 +3105,9 @@ export async function POST(request: Request) {
     }
   } catch (error) {
     if (error instanceof PurchaseDeleteLockError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
+    if (error instanceof UnpaidSellerBalanceError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
     console.error('Error processing admin action:', error)

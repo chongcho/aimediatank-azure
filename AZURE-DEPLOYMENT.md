@@ -77,6 +77,10 @@ In Azure Portal → App Service → Configuration → Application settings:
 | `AZURE_STORAGE_CONTAINER_NAME` | `media` |
 | `STRIPE_SECRET_KEY` | Your Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Your Stripe webhook secret |
+| `PAYPAL_CLIENT_ID` | PayPal REST app client ID for content-owner payouts |
+| `PAYPAL_CLIENT_SECRET` | PayPal REST app secret for content-owner payouts |
+| `PAYPAL_MODE` | `live` for production PayPal payouts; omit or `sandbox` otherwise |
+| `APPLE_IAP_COMMISSION_RATE` | Optional Apple commission used for owner credits (default `0.30`) |
 | `SMTP_HOST` | `smtp.gmail.com` |
 | `SMTP_PORT` | `587` |
 | `SMTP_USER` | Your email |

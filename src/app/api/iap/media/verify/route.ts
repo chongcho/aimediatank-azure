@@ -72,6 +72,8 @@ export async function POST(request: Request) {
       where: { buyerId: session.user.id, mediaId, status: 'completed' },
     })
     if (alreadyOwned) {
+      const { creditSellerForPurchase } = await import('@/lib/sellerEarnings')
+      await creditSellerForPurchase(alreadyOwned.id)
       return NextResponse.json({ ok: true, duplicate: true, purchaseId: alreadyOwned.id })
     }
 
@@ -91,6 +93,14 @@ export async function POST(request: Request) {
           { status: 409 }
         )
       }
+      const existingPurchase = await prisma.purchase.findFirst({
+        where: { appleTransactionId: txn.transactionId },
+        select: { id: true },
+      })
+      if (existingPurchase) {
+        const { creditSellerForPurchase } = await import('@/lib/sellerEarnings')
+        await creditSellerForPurchase(existingPurchase.id)
+      }
       return NextResponse.json({ ok: true, duplicate: true })
     }
 
@@ -109,6 +119,9 @@ export async function POST(request: Request) {
         sellerId: media.userId,
       },
     })
+
+    const { creditSellerForPurchase } = await import('@/lib/sellerEarnings')
+    await creditSellerForPurchase(purchase.id)
 
     await prisma.appleIapTransaction.create({
       data: {

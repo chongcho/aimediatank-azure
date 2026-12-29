@@ -53,8 +53,8 @@ export async function GET(request: Request) {
       const stripeSession = await stripe.checkout.sessions.retrieve(sessionId)
       
       if (stripeSession.payment_status === 'paid') {
-        await prisma.purchase.update({
-          where: { id: purchase.id },
+        await prisma.purchase.updateMany({
+          where: { stripeSessionId: sessionId, buyerId: session.user.id },
           data: {
             status: 'completed',
             stripePaymentId: stripeSession.payment_intent as string,
@@ -63,6 +63,15 @@ export async function GET(request: Request) {
         })
         purchase.status = 'completed'
       }
+    }
+
+    if (purchase.status === 'completed') {
+      const completedPurchases = await prisma.purchase.findMany({
+        where: { stripeSessionId: sessionId, buyerId: session.user.id, status: 'completed' },
+        select: { id: true },
+      })
+      const { creditSellerForPurchases } = await import('@/lib/sellerEarnings')
+      await creditSellerForPurchases(completedPurchases.map((row) => row.id))
     }
 
     return NextResponse.json({ purchase })

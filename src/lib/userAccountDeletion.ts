@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { assertOwnerCanDeleteAccount } from '@/lib/purchaseDeleteLock'
+import { assertNoUnpaidSellerBalance } from '@/lib/sellerEarnings'
 import { getStripe, isStripeConfigured } from '@/lib/stripe'
 
 export type DeleteUserAccountOptions = {
@@ -27,6 +28,7 @@ export async function deleteUserAccountPermanently(
   }
 
   await assertOwnerCanDeleteAccount(userId)
+  await assertNoUnpaidSellerBalance(userId)
 
   if (user.stripeSubscriptionId && isStripeConfigured()) {
     try {

@@ -273,18 +273,17 @@ For each completed sale:
 - AI Media Tank, LLC (AMT) retains 49% Processing Fee
 - 51% is credited to the Seller
 
+For web and Stripe sales, the split is calculated from the sale amount. For Apple in-app purchases, the split is calculated from Apple's net proceeds after Apple's commission.
+
 Processing fees may be modified for future transactions at the Company's discretion.
 
 ### 10.5 Seller Payouts
 
-Seller earnings accumulate in their account.
+Seller earnings accumulate in the Seller's account and become available to review on the Earnings page.
 
-Withdrawals occur when the account balance reaches $50 USD or more.
+Payouts may be requested when the accumulated balance reaches $100 USD or more.
 
-If a seller withdraws below $50:
-
-- the seller is responsible for transaction fees
-- fees may be up to 10% depending on payment method
+Payouts are sent by Stripe or PayPal after admin review.
 
 Sellers are responsible for any applicable taxes and reporting obligations related to their earnings.
 

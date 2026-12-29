@@ -307,6 +307,13 @@ export async function POST(request: Request) {
         },
       })
       
+      const completedPurchases = await prisma.purchase.findMany({
+        where: { stripeSessionId: session.id, status: 'completed' },
+        select: { id: true },
+      })
+      const { creditSellerForPurchases } = await import('@/lib/sellerEarnings')
+      await creditSellerForPurchases(completedPurchases.map((purchase) => purchase.id))
+
       // A purchase pays for a download. The listing stays up for later buyers.
       // Send email notification to buyer
       if (purchases.length > 0) {

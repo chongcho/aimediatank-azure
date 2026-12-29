@@ -258,6 +258,9 @@ export async function DELETE(request: Request) {
     if (error instanceof PurchaseDeleteLockError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
+    if (error instanceof Error && (error as { code?: string }).code === 'UNPAID_SELLER_BALANCE') {
+      return NextResponse.json({ error: error.message, code: 'UNPAID_SELLER_BALANCE' }, { status: 409 })
+    }
     console.error('Error deleting account:', error)
     return NextResponse.json({ error: 'Failed to delete account' }, { status: 500 })
   }
