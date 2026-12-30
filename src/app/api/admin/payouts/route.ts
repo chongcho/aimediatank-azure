@@ -101,6 +101,7 @@ export async function POST(request: Request) {
       action?: string
       payoutId?: string
       note?: string
+      reference?: string
     }
     const payoutId = String(body.payoutId || '')
     if (!payoutId) {
@@ -159,20 +160,32 @@ export async function POST(request: Request) {
     }
 
     let providerPayoutId = payout.providerPayoutId || ''
+    if (payout.method === 'eft' && !providerPayoutId) {
+      const reference = String(body.reference || '').trim()
+      if (!reference) {
+        return NextResponse.json(
+          { error: 'Enter the EFT confirmation number after sending the bank transfer' },
+          { status: 400 }
+        )
+      }
+    }
     try {
       if (!providerPayoutId) {
-        providerPayoutId =
-          payout.method === 'paypal'
-            ? await sendPayPalPayout({
-                payoutId: payout.id,
-                email: payout.destination,
-                amount: payout.amount,
-              })
-            : await sendStripeConnectTransfer({
-                accountId: payout.destination,
-                amount: payout.amount,
-                payoutId: payout.id,
-              })
+        if (payout.method === 'eft') {
+          providerPayoutId = String(body.reference || '').trim()
+        } else if (payout.method === 'paypal') {
+          providerPayoutId = await sendPayPalPayout({
+            payoutId: payout.id,
+            email: payout.destination,
+            amount: payout.amount,
+          })
+        } else {
+          providerPayoutId = await sendStripeConnectTransfer({
+            accountId: payout.destination,
+            amount: payout.amount,
+            payoutId: payout.id,
+          })
+        }
         await prisma.sellerPayout.update({
           where: { id: payout.id },
           data: { providerPayoutId },
@@ -201,7 +214,9 @@ export async function POST(request: Request) {
           userId: payout.sellerId,
           type: 'system',
           title: 'Payout sent',
-          message: `Your payout of $${payout.amount.toFixed(2)} was sent by ${payout.method === 'paypal' ? 'PayPal' : 'Stripe'}.`,
+          message: `Your payout of $${payout.amount.toFixed(2)} was sent by ${
+            payout.method === 'paypal' ? 'PayPal' : payout.method === 'eft' ? 'EFT' : 'Stripe'
+          }.`,
           link: '/earnings',
         },
       }).catch(() => {})

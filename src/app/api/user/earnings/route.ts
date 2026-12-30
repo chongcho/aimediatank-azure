@@ -7,6 +7,9 @@ import {
   backfillSellerEarnings,
   getOrCreatePayoutProfile,
   getSellerBalance,
+  maskAccountNumber,
+  profileHasEft,
+  redactEftDestination,
 } from '@/lib/sellerEarnings'
 import { isPayPalConfigured, refreshStripeConnectStatus } from '@/lib/sellerPayoutProviders'
 import { isStripeConfigured } from '@/lib/stripe'
@@ -74,6 +77,12 @@ export async function GET() {
         stripeConnectAccountId: profile.stripeConnectAccountId,
         stripeOnboardingComplete: profile.stripeOnboardingComplete,
         paypalEmail: profile.paypalEmail,
+        eftAccountName: profile.eftAccountName,
+        eftBankName: profile.eftBankName,
+        eftRoutingNumber: profile.eftRoutingNumber,
+        eftAccountLast4: maskAccountNumber(profile.eftAccountNumber),
+        eftAccountType: profile.eftAccountType,
+        eftReady: profileHasEft(profile),
       },
       providers: {
         stripe: isStripeConfigured(),
@@ -93,7 +102,10 @@ export async function GET() {
         mediaTitle: earning.purchase.media.title,
         mediaId: earning.purchase.media.id,
       })),
-      payouts,
+      payouts: payouts.map((payout) => ({
+        ...payout,
+        destination: payout.method === 'eft' ? redactEftDestination(payout.destination) : payout.destination,
+      })),
     })
   } catch (error) {
     console.error('Earnings fetch error:', error)

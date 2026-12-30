@@ -8,6 +8,86 @@ export function roundUsd(amount: number): number {
   return Math.round((Number(amount) || 0) * 100) / 100
 }
 
+export type EftDetails = {
+  accountName: string
+  bankName: string
+  routingNumber: string
+  accountNumber: string
+  accountType: 'checking' | 'savings'
+}
+
+export function digitsOnly(value: string): string {
+  return String(value || '').replace(/\D/g, '')
+}
+
+export function maskAccountNumber(accountNumber: string | null | undefined): string {
+  const digits = digitsOnly(accountNumber || '')
+  if (digits.length < 4) return ''
+  return `****${digits.slice(-4)}`
+}
+
+export function parseEftDetails(input: {
+  accountName?: unknown
+  bankName?: unknown
+  routingNumber?: unknown
+  accountNumber?: unknown
+  accountType?: unknown
+}): EftDetails {
+  const accountName = String(input.accountName || '').trim()
+  const bankName = String(input.bankName || '').trim()
+  const routingNumber = digitsOnly(String(input.routingNumber || ''))
+  const accountNumber = digitsOnly(String(input.accountNumber || ''))
+  const accountType = String(input.accountType || '').trim().toLowerCase()
+  if (accountName.length < 2) throw new Error('Enter the account holder name')
+  if (bankName.length < 2) throw new Error('Enter the bank name')
+  if (!/^\d{9}$/.test(routingNumber)) throw new Error('Enter a 9-digit routing number')
+  if (!/^\d{4,17}$/.test(accountNumber)) throw new Error('Enter a valid account number')
+  if (accountType !== 'checking' && accountType !== 'savings') {
+    throw new Error('Choose checking or savings')
+  }
+  return { accountName, bankName, routingNumber, accountNumber, accountType }
+}
+
+export function serializeEftDestination(details: EftDetails): string {
+  return JSON.stringify(details)
+}
+
+export function parseEftDestination(destination: string | null | undefined): EftDetails | null {
+  if (!destination) return null
+  try {
+    return parseEftDetails(JSON.parse(destination))
+  } catch {
+    return null
+  }
+}
+
+export function redactEftDestination(destination: string | null | undefined): string {
+  const details = parseEftDestination(destination)
+  if (!details) return 'EFT bank account'
+  return `${details.bankName} ${details.accountType} ${maskAccountNumber(details.accountNumber)}`
+}
+
+export function profileHasEft(profile: {
+  eftAccountName?: string | null
+  eftBankName?: string | null
+  eftRoutingNumber?: string | null
+  eftAccountNumber?: string | null
+  eftAccountType?: string | null
+}): boolean {
+  try {
+    parseEftDetails({
+      accountName: profile.eftAccountName,
+      bankName: profile.eftBankName,
+      routingNumber: profile.eftRoutingNumber,
+      accountNumber: profile.eftAccountNumber,
+      accountType: profile.eftAccountType,
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function appleIapCommissionRate(): number {
   const raw = Number(process.env.APPLE_IAP_COMMISSION_RATE)
   if (Number.isFinite(raw) && raw >= 0 && raw < 1) return raw

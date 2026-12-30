@@ -12,6 +12,12 @@ type EarningsPayload = {
     stripeConnectAccountId: string | null
     stripeOnboardingComplete: boolean
     paypalEmail: string | null
+    eftAccountName: string | null
+    eftBankName: string | null
+    eftRoutingNumber: string | null
+    eftAccountLast4: string | null
+    eftAccountType: string | null
+    eftReady: boolean
   }
   providers: { stripe: boolean; paypal: boolean }
   earnings: Array<{
@@ -52,6 +58,11 @@ function EarningsContent() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [paypalEmail, setPaypalEmail] = useState('')
+  const [eftAccountName, setEftAccountName] = useState('')
+  const [eftBankName, setEftBankName] = useState('')
+  const [eftRoutingNumber, setEftRoutingNumber] = useState('')
+  const [eftAccountNumber, setEftAccountNumber] = useState('')
+  const [eftAccountType, setEftAccountType] = useState('checking')
   const [busy, setBusy] = useState('')
 
   const load = useCallback(async () => {
@@ -60,6 +71,11 @@ function EarningsContent() {
     if (!res.ok) throw new Error(json.error || 'Failed to load earnings')
     setData(json)
     setPaypalEmail(json.payoutProfile?.paypalEmail || '')
+    setEftAccountName(json.payoutProfile?.eftAccountName || '')
+    setEftBankName(json.payoutProfile?.eftBankName || '')
+    setEftRoutingNumber(json.payoutProfile?.eftRoutingNumber || '')
+    setEftAccountType(json.payoutProfile?.eftAccountType || 'checking')
+    setEftAccountNumber('')
     return json as EarningsPayload
   }, [])
 
@@ -129,7 +145,28 @@ function EarningsContent() {
     }
   }
 
-  const requestPayout = async (method: 'stripe' | 'paypal', remaining = false) => {
+  const saveEft = async () => {
+    setBusy('eft')
+    setError('')
+    try {
+      await postProfile({
+        action: 'saveEft',
+        accountName: eftAccountName,
+        bankName: eftBankName,
+        routingNumber: eftRoutingNumber,
+        accountNumber: eftAccountNumber,
+        accountType: eftAccountType,
+      })
+      await load()
+      setNotice('EFT bank details saved.')
+    } catch (err: any) {
+      setError(err.message || 'Could not save EFT bank details')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const requestPayout = async (method: 'stripe' | 'paypal' | 'eft', remaining = false) => {
     setBusy(method)
     setError('')
     try {
@@ -233,6 +270,72 @@ function EarningsContent() {
             Save PayPal
           </button>
         </div>
+        <div className="space-y-3 pt-2">
+          <div>
+            <p className="text-white font-medium">EFT bank transfer</p>
+            <p className="text-gray-400 text-sm">
+              {data?.payoutProfile.eftReady
+                ? `EFT is ready for ${data.payoutProfile.eftBankName} ${data.payoutProfile.eftAccountType} ${data.payoutProfile.eftAccountLast4}.`
+                : 'Save US bank details to receive an EFT payout.'}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm text-gray-300">
+              Account holder name
+              <input
+                value={eftAccountName}
+                onChange={(event) => setEftAccountName(event.target.value)}
+                className="mt-1 w-full rounded-lg bg-tank-gray border border-tank-light px-3 py-2 text-white"
+              />
+            </label>
+            <label className="text-sm text-gray-300">
+              Bank name
+              <input
+                value={eftBankName}
+                onChange={(event) => setEftBankName(event.target.value)}
+                className="mt-1 w-full rounded-lg bg-tank-gray border border-tank-light px-3 py-2 text-white"
+              />
+            </label>
+            <label className="text-sm text-gray-300">
+              Routing number
+              <input
+                value={eftRoutingNumber}
+                onChange={(event) => setEftRoutingNumber(event.target.value)}
+                className="mt-1 w-full rounded-lg bg-tank-gray border border-tank-light px-3 py-2 text-white"
+                inputMode="numeric"
+              />
+            </label>
+            <label className="text-sm text-gray-300">
+              Account number
+              <input
+                value={eftAccountNumber}
+                onChange={(event) => setEftAccountNumber(event.target.value)}
+                className="mt-1 w-full rounded-lg bg-tank-gray border border-tank-light px-3 py-2 text-white"
+                inputMode="numeric"
+                placeholder={data?.payoutProfile.eftAccountLast4 ? `Saved ${data.payoutProfile.eftAccountLast4}` : ''}
+              />
+            </label>
+            <label className="text-sm text-gray-300">
+              Account type
+              <select
+                value={eftAccountType}
+                onChange={(event) => setEftAccountType(event.target.value)}
+                className="mt-1 w-full rounded-lg bg-tank-gray border border-tank-light px-3 py-2 text-white"
+              >
+                <option value="checking">Checking</option>
+                <option value="savings">Savings</option>
+              </select>
+            </label>
+          </div>
+          <button
+            type="button"
+            className="px-4 py-2 rounded-xl bg-tank-gray text-white font-medium disabled:opacity-50"
+            onClick={saveEft}
+            disabled={busy === 'eft'}
+          >
+            Save EFT
+          </button>
+        </div>
       </div>
 
       <div className="card p-4 space-y-3">
@@ -261,6 +364,14 @@ function EarningsContent() {
           >
             Request PayPal payout
           </button>
+          <button
+            type="button"
+            className="px-4 py-2 rounded-xl bg-tank-gray text-white font-medium disabled:opacity-50"
+            disabled={!canRequest || busy !== '' || !data?.payoutProfile.eftReady}
+            onClick={() => requestPayout('eft')}
+          >
+            Request EFT payout
+          </button>
         </div>
         {canRequestRemaining && (
           <div className="pt-2 space-y-2">
@@ -283,6 +394,14 @@ function EarningsContent() {
                 onClick={() => requestPayout('paypal', true)}
               >
                 Request remaining PayPal payout
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 rounded-xl bg-tank-gray text-white text-sm disabled:opacity-50"
+                disabled={busy !== '' || !data?.payoutProfile.eftReady}
+                onClick={() => requestPayout('eft', true)}
+              >
+                Request remaining EFT payout
               </button>
             </div>
           </div>

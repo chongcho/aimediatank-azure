@@ -449,6 +449,11 @@ model SellerPayoutProfile {
   stripeConnectAccountId     String?
   stripeOnboardingComplete   Boolean   @default(false)
   paypalEmail                String?
+  eftAccountName             String?
+  eftBankName                String?
+  eftRoutingNumber           String?
+  eftAccountNumber           String?
+  eftAccountType             String?   // checking | savings
   earningsViewedAt           DateTime?
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
@@ -459,7 +464,7 @@ model SellerPayout {
   sellerId          String
   seller            User      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   amount            Float
-  method            String    // stripe | paypal
+  method            String    // stripe | paypal | eft
   destination       String
   status            String    @default("pending_approval") // pending_approval | paid | rejected | failed
   providerPayoutId  String?

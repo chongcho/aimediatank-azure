@@ -57,10 +57,11 @@ When marketplace transactions occur, we may collect information related to purch
 - purchase history
 - transaction amounts
 - payout records
+- EFT bank account details used for seller payouts
 - billing information
 - licensing details associated with purchased content
 
-Payment card or financial details are processed by third-party payment processors and are generally not stored directly by AI Media Tank, LLC (AMT).
+Payment card details are processed by third-party payment processors and are generally not stored directly by AI Media Tank, LLC (AMT). If a seller chooses EFT, bank account details are stored so the payout can be sent after admin review.
 
 ### 1.3 Creator Content and Metadata
 

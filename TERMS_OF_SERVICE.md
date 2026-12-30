@@ -283,7 +283,7 @@ Seller earnings accumulate in the Seller's account and become available to revie
 
 Payouts may be requested when the accumulated balance reaches $100 USD or more.
 
-Payouts are sent by Stripe or PayPal after admin review.
+Payouts are sent by Stripe, PayPal, or EFT bank transfer after admin review.
 
 Sellers are responsible for any applicable taxes and reporting obligations related to their earnings.
 

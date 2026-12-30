@@ -434,6 +434,16 @@ function splitContentSaleRevenue(amount: number) {
   }
 }
 
+function formatAdminPayoutDestination(payout: any) {
+  if (payout?.method !== 'eft') return payout?.destination || '-'
+  try {
+    const details = JSON.parse(payout.destination || '{}')
+    return `${details.accountName || ''} · ${details.bankName || ''} · ${details.accountType || ''} · routing ${details.routingNumber || ''} · acct ${details.accountNumber || ''}`
+  } catch {
+    return payout?.destination || '-'
+  }
+}
+
 function contentSaleSplit(sale: any) {
   if (sale?.sellerEarning) {
     return {
@@ -1532,13 +1542,27 @@ export default function AdminPage() {
       if (entered === null) return
       note = entered
     }
-    if (action === 'approve' && !window.confirm('Approve and send this payout now?')) return
+    let reference = ''
+    if (action === 'approve') {
+      const payout = sellerPayouts.find((row: any) => row.id === payoutId)
+      if (payout?.method === 'eft' && !payout?.providerPayoutId) {
+        const entered = window.prompt('Enter the EFT confirmation number after sending the bank transfer')
+        if (entered === null) return
+        reference = entered.trim()
+        if (!reference) {
+          alert('EFT confirmation number is required')
+          return
+        }
+      } else if (!window.confirm(payout?.providerPayoutId ? 'Retry recording this payout as paid?' : 'Approve and send this payout now?')) {
+        return
+      }
+    }
     setPayoutActionId(payoutId)
     try {
       const res = await adminFetch('/api/admin/payouts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, payoutId, note }),
+        body: JSON.stringify({ action, payoutId, note, reference }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -4042,7 +4066,7 @@ export default function AdminPage() {
               <div className="card overflow-x-auto">
                 <div className="px-3 pt-3 pb-2">
                   <h2 className="text-lg font-bold text-white">Payout requests</h2>
-                  <p className="text-gray-400 text-xs mt-1">Approve to send Stripe or PayPal payouts. Reject to return reserved earnings to the owner&apos;s accumulated balance.</p>
+                  <p className="text-gray-400 text-xs mt-1">Approve to send Stripe or PayPal payouts. For EFT, send the bank transfer first, then enter the confirmation number. Reject to return reserved earnings to the owner&apos;s accumulated balance.</p>
                 </div>
                 <table className="w-full text-sm min-w-[1100px]">
                   <thead>
@@ -4071,7 +4095,7 @@ export default function AdminPage() {
                           <td className="p-3 text-gray-300">{payout.seller?.email || '-'}</td>
                           <td className="p-3 text-gray-300">${Number(payout.amount).toFixed(2)}</td>
                           <td className="p-3 text-gray-300 capitalize">{payout.method}</td>
-                          <td className="p-3 text-gray-300 max-w-[180px] truncate" title={payout.destination}>{payout.destination}</td>
+                          <td className="p-3 text-gray-300 max-w-[220px] truncate" title={formatAdminPayoutDestination(payout)}>{formatAdminPayoutDestination(payout)}</td>
                           <td className="p-3 text-gray-300 capitalize">{String(payout.status || '').replace('_', ' ')}</td>
                           <td className="p-3 text-gray-300 max-w-[180px] truncate" title={payout.adminNote || ''}>{payout.adminNote || '-'}</td>
                           <td className="p-3 text-gray-300 whitespace-nowrap">

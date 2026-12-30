@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { getOrCreatePayoutProfile } from '@/lib/sellerEarnings'
+import { getOrCreatePayoutProfile, maskAccountNumber, parseEftDetails } from '@/lib/sellerEarnings'
 import {
   createStripeConnectAccount,
   createStripeConnectOnboardingLink,
@@ -26,6 +26,11 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as {
       action?: string
       paypalEmail?: string
+      accountName?: string
+      bankName?: string
+      routingNumber?: string
+      accountNumber?: string
+      accountType?: string
     }
     const profile = await getOrCreatePayoutProfile(session.user.id)
 
@@ -39,6 +44,35 @@ export async function POST(request: Request) {
         data: { paypalEmail: email },
       })
       return NextResponse.json({ paypalEmail: updated.paypalEmail })
+    }
+
+    if (body.action === 'saveEft') {
+      let details
+      try {
+        details = parseEftDetails({
+          ...body,
+          accountNumber: String(body.accountNumber || '').trim() || profile.eftAccountNumber,
+        })
+      } catch (error: any) {
+        return NextResponse.json({ error: error.message || 'Enter valid EFT bank details' }, { status: 400 })
+      }
+      const updated = await prisma.sellerPayoutProfile.update({
+        where: { userId: session.user.id },
+        data: {
+          eftAccountName: details.accountName,
+          eftBankName: details.bankName,
+          eftRoutingNumber: details.routingNumber,
+          eftAccountNumber: details.accountNumber,
+          eftAccountType: details.accountType,
+        },
+      })
+      return NextResponse.json({
+        eftAccountName: updated.eftAccountName,
+        eftBankName: updated.eftBankName,
+        eftRoutingNumber: updated.eftRoutingNumber,
+        eftAccountLast4: maskAccountNumber(updated.eftAccountNumber),
+        eftAccountType: updated.eftAccountType,
+      })
     }
 
     if (body.action === 'startStripe') {

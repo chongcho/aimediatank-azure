@@ -85,10 +85,11 @@ function PrivacyPageContent() {
           <li>purchase history</li>
           <li>transaction amounts</li>
           <li>payout records</li>
+          <li>EFT bank account details used for seller payouts</li>
           <li>billing information</li>
           <li>licensing details associated with purchased content</li>
         </ul>
-        <p className="text-gray-300 mb-4">Payment card or financial details are processed by third-party payment processors and are generally not stored directly by AI Media Tank, LLC (AMT).</p>
+        <p className="text-gray-300 mb-4">Payment card details are processed by third-party payment processors and are generally not stored directly by AI Media Tank, LLC (AMT). If a seller chooses EFT, bank account details are stored so the payout can be sent after admin review.</p>
 
         <h3 className="text-lg font-semibold mt-6 mb-3">1.3 Creator Content and Metadata</h3>
         <p className="text-gray-300 mb-2">When creators upload media to the Platform, we may collect:</p>

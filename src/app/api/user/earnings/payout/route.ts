@@ -7,7 +7,11 @@ import {
   backfillSellerEarnings,
   getOrCreatePayoutProfile,
   getSellerBalance,
+  parseEftDetails,
+  profileHasEft,
+  redactEftDestination,
   reserveEarningsForPayout,
+  serializeEftDestination,
 } from '@/lib/sellerEarnings'
 import { refreshStripeConnectStatus } from '@/lib/sellerPayoutProviders'
 import { isStripeConfigured } from '@/lib/stripe'
@@ -30,9 +34,10 @@ export async function POST(request: Request) {
     }
 
     const body = (await request.json().catch(() => ({}))) as { method?: string; remaining?: boolean }
-    const method = body.method === 'paypal' ? 'paypal' : body.method === 'stripe' ? 'stripe' : ''
+    const method =
+      body.method === 'paypal' ? 'paypal' : body.method === 'eft' ? 'eft' : body.method === 'stripe' ? 'stripe' : ''
     if (!method) {
-      return NextResponse.json({ error: 'Choose Stripe or PayPal' }, { status: 400 })
+      return NextResponse.json({ error: 'Choose Stripe, PayPal, or EFT' }, { status: 400 })
     }
 
     await backfillSellerEarnings(session.user.id)
@@ -41,11 +46,30 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Open the Earnings page before requesting a payout' }, { status: 400 })
     }
 
-    const destination =
-      method === 'paypal' ? profile.paypalEmail : profile.stripeConnectAccountId
+    let destination = ''
+    if (method === 'paypal') destination = profile.paypalEmail || ''
+    else if (method === 'stripe') destination = profile.stripeConnectAccountId || ''
+    else if (profileHasEft(profile)) {
+      destination = serializeEftDestination(
+        parseEftDetails({
+          accountName: profile.eftAccountName,
+          bankName: profile.eftBankName,
+          routingNumber: profile.eftRoutingNumber,
+          accountNumber: profile.eftAccountNumber,
+          accountType: profile.eftAccountType,
+        })
+      )
+    }
     if (!destination) {
       return NextResponse.json(
-        { error: method === 'paypal' ? 'Save a PayPal email first' : 'Finish Stripe payout setup first' },
+        {
+          error:
+            method === 'paypal'
+              ? 'Save a PayPal email first'
+              : method === 'eft'
+                ? 'Save EFT bank details first'
+                : 'Finish Stripe payout setup first',
+        },
         { status: 400 }
       )
     }
@@ -108,7 +132,12 @@ export async function POST(request: Request) {
       throw error
     }
 
-    return NextResponse.json({ payout })
+    return NextResponse.json({
+      payout: {
+        ...payout,
+        destination: payout.method === 'eft' ? redactEftDestination(payout.destination) : payout.destination,
+      },
+    })
   } catch (error: any) {
     console.error('Payout request error:', error)
     return NextResponse.json({ error: error.message || 'Failed to request payout' }, { status: 500 })
